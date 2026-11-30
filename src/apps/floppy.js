@@ -39,8 +39,12 @@ function wrapText(ctx, text, maxWidth) {
   return out
 }
 
-export function renderRetroCardToCanvas(canvas, { title = 'DSH Session', messages = [], screenMode = 'classic', sanitize = true } = {}) {
+export function renderRetroCardToCanvas(
+  canvas,
+  { title = 'DSH Session', messages = [], screenMode = 'classic', sanitize = true, scale = 2, maxMessages = 12 } = {}
+) {
   const pal = PALETTES[screenMode] || PALETTES.classic
+  const dpr = Math.max(1, Math.min(3, Number(scale) || 2))
   const width = 640
   const pad = 24
   const innerW = width - pad * 2
@@ -53,7 +57,7 @@ export function renderRetroCardToCanvas(canvas, { title = 'DSH Session', message
   ctx.font = fontBody
 
   const blocks = []
-  const maxMsgs = messages.slice(-12)
+  const maxMsgs = maxMessages > 0 ? messages.slice(-maxMessages) : messages
   for (const msg of maxMsgs) {
     const lines = wrapText(ctx, clean(msg.text).trim().slice(0, 1200), innerW - 36)
     blocks.push({ role: msg.role, lines: lines.slice(0, 28) })
@@ -63,10 +67,15 @@ export function renderRetroCardToCanvas(canvas, { title = 'DSH Session', message
   for (const b of blocks) {
     height += 26 + b.lines.length * 20 + 22
   }
-  height = Math.max(240, Math.min(2600, height + 44))
+  height = Math.max(240, Math.min(2800, height + 44))
 
-  canvas.width = width
-  canvas.height = height
+  canvas.width = width * dpr
+  canvas.height = height * dpr
+  if (typeof ctx.setTransform === 'function') {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  } else if (typeof ctx.scale === 'function') {
+    ctx.scale(dpr, dpr)
+  }
 
   // Outer Macintosh desktop backdrop
   ctx.fillStyle = pal.bg
@@ -162,7 +171,15 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
   root.innerHTML = `
     <div class="h84-floppy-head">
       <div class="h84-floppy-meta">当前会话：<strong data-meta-title>-</strong>（<span data-meta-count>0</span> 条消息）</div>
-      <label class="h84-check"><input type="checkbox" data-sanitize checked> 导出时自动脱敏本机路径</label>
+      <div class="h84-app-bar">
+        <label class="h84-check"><input type="checkbox" data-sanitize checked> 脱敏路径与密钥</label>
+        <select class="h84-select" data-range aria-label="导出范围">
+          <option value="2">最近 2 条</option>
+          <option value="6">最近 6 条</option>
+          <option value="12" selected>最近 12 条</option>
+          <option value="0">全部消息</option>
+        </select>
+      </div>
     </div>
     <div class="h84-app-bar">
       <button type="button" class="h84-btn" data-act="copy-md">复制 Markdown</button>
@@ -179,9 +196,15 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
   const titleEl = root.querySelector('[data-meta-title]')
   const countEl = root.querySelector('[data-meta-count]')
   const sanitizeEl = root.querySelector('[data-sanitize]')
+  const rangeEl = root.querySelector('[data-range]')
   const canvas = root.querySelector('.h84-floppy-canvas')
   const emptyEl = root.querySelector('.h84-floppy-empty')
   const dlPngBtn = root.querySelector('[data-act="dl-png"]')
+
+  function sliceMessages(allMsgs) {
+    const limit = Number(rangeEl?.value) || 0
+    return limit > 0 ? allMsgs.slice(-limit) : allMsgs
+  }
 
   function refreshMeta() {
     const snap = bridge.getSnapshot()
@@ -198,7 +221,7 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
     if (!btn) return
     const act = btn.dataset.act
     const snap = bridge.getSnapshot()
-    const msgs = bridge.getConversationMessages()
+    const msgs = sliceMessages(bridge.getConversationMessages())
     const sanitize = sanitizeEl.checked
     const title = snap.sessionTitle || 'DSH-Session'
 
@@ -234,6 +257,8 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
         messages: msgs,
         screenMode: getScreenMode?.() || 'classic',
         sanitize,
+        scale: 2,
+        maxMessages: Number(rangeEl?.value) || 0,
       })
       canvas.hidden = false
       emptyEl.hidden = true

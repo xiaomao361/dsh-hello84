@@ -2,6 +2,58 @@
 // Optional zero-dependency server proxy route for CORS-restricted OpenAI-compatible endpoints.
 export const name = 'dsh-hello84'
 
+const PROXY_TIMEOUT_MS = 30000
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+function isPrivateOrLoopbackHost(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '')
+  if (!host) return true
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:')
+  ) {
+    return true
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])]
+    if (a === 10 || a === 127 || a === 0) return true
+    if (a === 169 && b === 254) return true
+    if (a === 192 && b === 168) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+  }
+  return false
+}
+
+export function validateProxyTarget(rawUrl) {
+  const str = typeof rawUrl === 'string' ? rawUrl.trim() : ''
+  if (!str) return { ok: false, error: 'Missing target URL' }
+  let parsed
+  try {
+    parsed = new URL(str)
+  } catch {
+    return { ok: false, error: 'Invalid target URL' }
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Only http/https targets are allowed' }
+  }
+  if (isPrivateOrLoopbackHost(parsed.hostname)) {
+    return { ok: false, error: 'Private or loopback target is blocked' }
+  }
+  if (!/\/chat\/completions\/?$/i.test(parsed.pathname)) {
+    return { ok: false, error: 'Only /chat/completions endpoints are allowed' }
+  }
+  return { ok: true, url: parsed.toString() }
+}
+
 export function apply(ctx) {
   if (typeof ctx?.inject !== 'function') return
   ctx.inject(['server'], scope => {
@@ -11,27 +63,62 @@ export function apply(ctx) {
       server.post('/hello84/proxy', async (req, res) => {
         try {
           const body = req?.body ?? {}
-          const target = typeof body.url === 'string' ? body.url.trim() : ''
-          if (!/^https?:\/\//i.test(target)) {
-            res?.status?.(400)?.json?.({ error: 'Invalid target URL' })
+          const check = validateProxyTarget(body.url)
+          if (!check.ok) {
+            res?.status?.(400)?.json?.({ error: check.error })
             return
           }
-          const upstream = await fetch(target, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(body.authorization ? { Authorization: String(body.authorization) } : {}),
-            },
-            body: JSON.stringify(body.payload ?? {}),
-          })
-          const text = await upstream.text()
-          res?.status?.(upstream.status)
-          if (typeof res?.setHeader === 'function') {
-            res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json')
+          const payload = body.payload ?? {}
+          const wantsStream = Boolean(payload?.stream)
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS)
+          let upstream
+          try {
+            upstream = await fetch(check.url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(body.authorization ? { Authorization: String(body.authorization) } : {}),
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            })
+          } finally {
+            clearTimeout(timer)
           }
-          if (typeof res?.send === 'function') res.send(text)
+
+          res?.status?.(upstream.status)
+          const contentType = upstream.headers.get('content-type') || 'application/json'
+          if (typeof res?.setHeader === 'function') {
+            res.setHeader('Content-Type', contentType)
+          }
+
+          if (wantsStream && upstream.body && typeof res?.write === 'function' && typeof res?.end === 'function') {
+            const reader = upstream.body.getReader()
+            let total = 0
+            try {
+              while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                total += value.byteLength
+                if (total > MAX_RESPONSE_BYTES) break
+                res.write(Buffer.from(value))
+              }
+            } finally {
+              res.end()
+            }
+            return
+          }
+
+          const buf = Buffer.from(await upstream.arrayBuffer())
+          if (buf.byteLength > MAX_RESPONSE_BYTES) {
+            res?.status?.(502)?.json?.({ error: 'Upstream response too large' })
+            return
+          }
+          if (typeof res?.send === 'function') res.send(buf.toString('utf8'))
         } catch (error) {
-          res?.status?.(502)?.json?.({ error: String(error?.message || error) })
+          const status = error?.name === 'AbortError' ? 504 : 502
+          res?.status?.(status)?.json?.({ error: String(error?.message || error) })
         }
       })
     } catch {

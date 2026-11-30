@@ -8,6 +8,7 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       <div class="h84-il-status" data-status>InnerLife · 待机</div>
       <div class="h84-app-bar">
         <label class="h84-check"><input type="checkbox" data-enabled> 自动琢磨</label>
+        <label class="h84-check" title="安静模式：思绪照常入池，但不主动弹气泡"><input type="checkbox" data-dnd> 安静</label>
         <select class="h84-select" data-persona aria-label="小 Mac 性格">
           <option value="sharp">犀利搭档</option>
           <option value="calm">冷静观察</option>
@@ -26,6 +27,7 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
 
   const statusEl = root.querySelector('[data-status]')
   const enabledEl = root.querySelector('[data-enabled]')
+  const dndEl = root.querySelector('[data-dnd]')
   const personaEl = root.querySelector('[data-persona]')
   const tickBtn = root.querySelector('[data-act="tick"]')
   const pcountEl = root.querySelector('[data-pcount]')
@@ -40,6 +42,7 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       ? 'InnerLife · 正在琢磨中…'
       : `InnerLife · ${snap.hasApiKey ? `模型 ${snap.modelName}` : '零配置启发'} · 池 ${snap.pending.length}/8 · 待消化 ${snap.inboxCount}`
     enabledEl.checked = snap.enabled
+    dndEl.checked = snap.dnd
     personaEl.value = snap.persona
     tickBtn.disabled = snap.busy
     pcountEl.textContent = String(snap.pending.length)
@@ -102,6 +105,12 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
     notify?.(enabledEl.checked ? 'InnerLife 自动琢磨已开启' : 'InnerLife 已暂停')
   })
 
+  dndEl.addEventListener('change', () => {
+    sound.click(win)
+    innerLife.setConfig({ dnd: dndEl.checked })
+    notify?.(dndEl.checked ? '已开启安静模式（只入池不弹气泡）' : '已恢复主动气泡提醒')
+  })
+
   personaEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ persona: personaEl.value })
@@ -145,7 +154,7 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       notify?.(ok ? '已填入外部 DSH 输入框' : '未找到外部输入框')
     } else if (act === 'chat') {
       innerLife.markUsed(id)
-      openSidecarWithPrompt?.(`关于你刚才琢磨的这点：「${item.text}」——展开说说具体怎么改？`)
+      openSidecarWithPrompt?.(`关于你刚才琢磨的这点：「${item.text}」——展开说说具体怎么改？`, { autoSend: true })
     } else if (act === 'note') {
       noteStore.appendNote('InnerLife', item.text)
       innerLife.markUsed(id)

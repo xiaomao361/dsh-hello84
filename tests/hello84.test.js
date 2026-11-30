@@ -9,8 +9,9 @@ import { createAlarmStore, formatDuration } from '../src/apps/alarm.js'
 import { runSidecarTurn } from '../src/apps/mini-dsh.js'
 import { createMinesweeperGame } from '../src/apps/minesweeper.js'
 import { createInnerLifeEngine, isNoShareOutput, shareSimilarity } from '../src/innerlife.js'
-import { createTerminalEngine } from '../src/apps/terminal.js'
+import { createTerminalEngine, completeCommand } from '../src/apps/terminal.js'
 import { mountHello84 } from '../src/desktop.js'
+import { validateProxyTarget } from '../index.js'
 
 function makeDom() {
   const dom = new JSDOM(`<!doctype html><html><body>
@@ -279,5 +280,150 @@ test('Retro Terminal executes DSH and Hello 84 commands cleanly', async () => {
   await term.execute('mode amber')
   assert.equal(switchedMode, 'amber')
 
+  const catRes = await term.execute('cat note 2')
+  assert.match(catRes.output, /ship terminal/)
+
   alarmStore.destroy()
+})
+
+test('validateProxyTarget blocks SSRF/private hosts and non-completion paths', () => {
+  assert.equal(validateProxyTarget('https://api.deepseek.com/v1/chat/completions').ok, true)
+  assert.equal(validateProxyTarget('http://127.0.0.1:8080/v1/chat/completions').ok, false)
+  assert.equal(validateProxyTarget('http://localhost:11434/v1/chat/completions').ok, false)
+  assert.equal(validateProxyTarget('http://169.254.169.254/latest/meta-data').ok, false)
+  assert.equal(validateProxyTarget('http://192.168.1.10/v1/chat/completions').ok, false)
+  assert.equal(validateProxyTarget('https://api.deepseek.com/v1/models').ok, false)
+})
+
+test('sanitizePaths also masks API keys and bearer tokens', () => {
+  const raw = 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc KEY=sk-proj-1234567890abcdef1234'
+  const clean = sanitizePaths(raw)
+  assert.doesNotMatch(clean, /eyJhbGciOiJIUzI1NiJ9/)
+  assert.doesNotMatch(clean, /1234567890abcdef1234/)
+  assert.match(clean, /Bearer <redacted>/)
+  assert.match(clean, /sk-proj-<redacted>/)
+})
+
+test('AlarmStore uses absolute timestamps without drift and persists across reloads', () => {
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const rings = []
+  const alarm1 = createAlarmStore(win, bridge, (msg, kind) => rings.push({ msg, kind }))
+  alarm1.start(5, '深潜')
+  const endAt = alarm1.getSnapshot().endAt
+  assert.ok(endAt > Date.now())
+
+  // Simulate background jump to 10s before end
+  alarm1.tick(endAt - 10000)
+  assert.equal(alarm1.getSnapshot().remaining, 10)
+
+  // Reload from prefs while running
+  alarm1.destroy()
+  const alarm2 = createAlarmStore(win, bridge, (msg, kind) => rings.push({ msg, kind }))
+  assert.equal(alarm2.getSnapshot().running, true)
+  assert.equal(alarm2.getSnapshot().label, '深潜')
+
+  // Jump past endAt -> rings immediately
+  alarm2.tick(endAt + 1000)
+  assert.equal(alarm2.getSnapshot().running, false)
+  assert.equal(rings.at(-1)?.kind, 'alarm')
+  alarm2.destroy()
+})
+
+test('Mini DSH Sidecar supports SSE streaming and auto-fallback to /hello84/proxy on CORS failure', async () => {
+  const seenUrls = []
+  const chunks = []
+  const encoder = new TextEncoder()
+  const sseBody = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"你好，"}}]}\n\n'))
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"1984！"}}]}\n\n'))
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+      controller.close()
+    },
+  })
+
+  const fakeFetch = async url => {
+    seenUrls.push(url)
+    if (seenUrls.length === 1) throw new TypeError('Failed to fetch')
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/event-stream' }),
+      body: sseBody,
+    }
+  }
+
+  const res = await runSidecarTurn({
+    config: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-test', model: 'deepseek-flash' },
+    messages: [{ role: 'user', content: 'hi' }],
+    stream: true,
+    onDelta: delta => chunks.push(delta),
+    fetchImpl: fakeFetch,
+  })
+
+  assert.deepEqual(seenUrls, ['https://api.deepseek.com/v1/chat/completions', '/hello84/proxy'])
+  assert.deepEqual(chunks, ['你好，', '1984！'])
+  assert.equal(res.reply, '你好，1984！')
+})
+
+test('InnerLife respects DND mode and reacts immediately when Sidecar API key is saved', async () => {
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const popped = []
+  const il = createInnerLifeEngine(win, bridge, {
+    onProactiveShare: item => popped.push(item),
+  })
+
+  assert.equal(il.getSnapshot().hasApiKey, false)
+  let notifiedKey = false
+  il.subscribe(snap => { if (snap.hasApiKey) notifiedKey = true })
+
+  // Save API key via prefs -> InnerLife updates reactively
+  const { getPrefs } = await import('../src/prefs.js')
+  getPrefs(win).set('minidsh.config.v1', { apiKey: 'sk-live-test', model: 'deepseek-flash' })
+  assert.equal(notifiedKey, true)
+
+  // DND suppresses proactive popup on automatic tick while still queuing pending share
+  il.setConfig({ dnd: true, cooldownMinutes: 0 })
+  getPrefs(win).set('minidsh.config.v1', { apiKey: '', model: 'deepseek-flash' })
+  il.pushInbox('error', '构建失败')
+  const res = await il.tick({ manual: false })
+  assert.equal(res.outcome, 'shared')
+  assert.equal(il.getSnapshot().pending.length, 1)
+  assert.equal(popped.length, 0)
+  il.destroy()
+})
+
+test('Terminal Tab completion and Desktop hotkeys / WindowShade / context menu work cleanly', () => {
+  assert.equal(completeCommand('st').next, 'status ')
+  assert.equal(completeCommand('mode gr').next, 'mode green ')
+  assert.ok(completeCommand('ls ').matches.includes('sessions'))
+
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '.h84-stage{}')
+
+  // Alt+8 toggles expanded state
+  win.dispatchEvent(new win.KeyboardEvent('keydown', { key: '8', altKey: true }))
+  assert.equal(widget.shadow.querySelector('.h84-mac-wrap').hidden, false)
+
+  // Double-click titlebar triggers Classic Mac WindowShade
+  const winEl = widget.shadow.querySelector('[data-app="mini-dsh"]')
+  const bar = winEl.querySelector('.h84-win-bar')
+  bar.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true }))
+  assert.equal(winEl.classList.contains('is-shaded'), true)
+
+  // Esc closes focused window, second Esc collapses chassis
+  win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }))
+  assert.equal(widget.shadow.querySelector('[data-app="mini-dsh"]'), null)
+  win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }))
+  assert.equal(widget.shadow.querySelector('.h84-mac-wrap').hidden, true)
+
+  // Right-click mini Mac opens context menu
+  const mini = widget.shadow.querySelector('.h84-mini-mac')
+  mini.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+  assert.equal(widget.shadow.querySelector('.h84-ctx-menu').hidden, false)
+
+  widget.destroy()
 })

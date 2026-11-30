@@ -1,5 +1,5 @@
 import { getPrefs } from './prefs.js'
-import { DEFAULT_SIDECAR_CONFIG } from './apps/mini-dsh.js'
+import { DEFAULT_SIDECAR_CONFIG, fetchWithProxyFallback } from './apps/mini-dsh.js'
 
 const STORAGE_KEY = 'innerlife.v1'
 const SIDECAR_CONFIG_KEY = 'minidsh.config.v1'
@@ -78,6 +78,7 @@ function makeId(prefix) {
 function defaultState() {
   return {
     enabled: true,
+    dnd: false,
     intervalMinutes: 6,
     cooldownMinutes: 8,
     maxProactivePerDay: 8,
@@ -147,8 +148,6 @@ function buildHeuristicThought(inbox, stats, manual) {
 
 async function callInnerLifeModel({ config, persona, inbox, recentTexts, fetchImpl }) {
   const endpoint = `${String(config.baseUrl || DEFAULT_SIDECAR_CONFIG.baseUrl).replace(/\/+$/, '')}/chat/completions`
-  const useProxy = Boolean(config.proxyUrl?.trim())
-  const targetUrl = useProxy ? config.proxyUrl.trim() : endpoint
 
   const materialBlock = inbox.slice(-4).map((item, i) =>
     `[${i + 1}] (${item.source} · ${item.sessionTitle || 'DSH'}) ${item.text.slice(0, 600)}`
@@ -175,26 +174,13 @@ async function callInnerLifeModel({ config, persona, inbox, recentTexts, fetchIm
     ],
   }
 
-  const fetchOpts = useProxy
-    ? {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: endpoint,
-          authorization: `Bearer ${config.apiKey.trim()}`,
-          payload,
-        }),
-      }
-    : {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        },
-        body: JSON.stringify(payload),
-      }
-
-  const res = await fetchImpl(targetUrl, fetchOpts)
+  const res = await fetchWithProxyFallback({
+    endpoint,
+    apiKey: config.apiKey,
+    proxyUrl: config.proxyUrl,
+    payload,
+    fetchImpl,
+  })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
   return String(data?.choices?.[0]?.message?.content || '').trim()
@@ -263,6 +249,7 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
     const pending = state.candidates.filter(c => c.status === 'pending').sort((a, b) => b.createdAt - a.createdAt)
     return {
       enabled: state.enabled,
+      dnd: Boolean(state.dnd),
       busy,
       hasApiKey: hasApiKey(),
       modelName: getSidecarConfig().model || 'deepseek-flash',
@@ -422,7 +409,9 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
         state.stats.lastProactiveAt = now
       }
       save()
-      onProactiveShare?.(candidate, { manual, reason })
+      if (manual || !state.dnd) {
+        onProactiveShare?.(candidate, { manual, reason })
+      }
       return { outcome: 'shared', candidate }
     } finally {
       busy = false
@@ -440,12 +429,22 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
 
   function setConfig(patch) {
     if ('enabled' in patch) state.enabled = Boolean(patch.enabled)
+    if ('dnd' in patch) state.dnd = Boolean(patch.dnd)
     if ('persona' in patch && PERSONA_PROMPTS[patch.persona]) state.persona = patch.persona
     if ('intervalMinutes' in patch) state.intervalMinutes = Math.max(1, Math.min(60, Number(patch.intervalMinutes) || 6))
     if ('cooldownMinutes' in patch) state.cooldownMinutes = Math.max(1, Math.min(120, Number(patch.cooldownMinutes) || 8))
     save()
     restartHeartbeat()
   }
+
+  const unsubPrefs = prefs.subscribe(key => {
+    if (key === SIDECAR_CONFIG_KEY) {
+      const snap = getSnapshot()
+      for (const fn of listeners) {
+        try { fn(snap) } catch {}
+      }
+    }
+  })
 
   // --- Observe Host Bridge ---
   const unsubBridge = bridge.onTransition((prev, next, info) => {
@@ -518,6 +517,7 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
       win.clearTimeout(noteTimer)
       unsubBridge?.()
       unsubNote?.()
+      unsubPrefs?.()
       listeners.clear()
     },
   }

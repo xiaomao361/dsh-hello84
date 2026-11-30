@@ -253,6 +253,40 @@ button, input, textarea, select { font: inherit; color: inherit; }
   border-bottom: 2px solid var(--h84-fg);
   transform: rotate(45deg);
 }
+.h84-bubble[data-bpos-x="left"] {
+  right: auto;
+  left: 0;
+}
+.h84-bubble[data-bpos-x="left"]::after {
+  right: auto;
+  left: 20px;
+}
+.h84-bubble[data-bpos-y="below"] {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+.h84-bubble[data-bpos-y="below"]::after {
+  bottom: auto;
+  top: -7px;
+  border-right: none;
+  border-bottom: none;
+  border-left: 2px solid var(--h84-fg);
+  border-top: 2px solid var(--h84-fg);
+}
+
+.h84-ctx-menu {
+  position: fixed;
+  min-width: 176px;
+  background: var(--h84-surface);
+  color: var(--h84-fg);
+  border: 1.5px solid var(--h84-fg);
+  box-shadow: 3px 3px 0 var(--h84-fg);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  z-index: 400;
+}
+.h84-ctx-menu[hidden] { display: none; }
 .h84-bubble-head {
   display: flex;
   align-items: center;
@@ -662,6 +696,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
 }
+.h84-win.is-shaded {
+  height: auto !important;
+}
+.h84-win.is-shaded .h84-win-bar {
+  border-bottom: none;
+}
+.h84-win.is-shaded .h84-win-body {
+  display: none;
+}
 
 /* --- Shared Retro Controls --- */
 .h84-btn, .h84-btn-sm {
@@ -798,6 +841,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .h84-msg-user { font-weight: 700; }
 .h84-msg-tool { font-size: 10px; border-left: 2px solid var(--h84-fg); padding-left: 4px; color: var(--h84-muted); }
 .h84-msg-error { border: 1px dashed var(--h84-fg); padding: 3px 5px; }
+.h84-msg-acts { display: flex; gap: 4px; margin-top: 4px; }
 .h84-msg-sys { font-size: 10px; color: var(--h84-muted); }
 
 /* --- InnerLife App --- */

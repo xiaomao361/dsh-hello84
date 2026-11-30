@@ -2,12 +2,110 @@ import { getPrefs } from '../prefs.js'
 import { sound } from '../sound.js'
 
 const CONFIG_KEY = 'minidsh.config.v1'
+const HISTORY_KEY = 'minidsh.history.v1'
+const MAX_HISTORY = 20
 
 export const DEFAULT_SIDECAR_CONFIG = {
   baseUrl: 'https://api.deepseek.com/v1',
   apiKey: '',
   model: 'deepseek-flash',
   proxyUrl: '',
+}
+
+export async function fetchWithProxyFallback({ endpoint, apiKey, proxyUrl, payload, fetchImpl = globalThis.fetch, signal }) {
+  const explicitProxy = String(proxyUrl || '').trim()
+  const makeDirectOpts = () => ({
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
+  })
+  const makeProxyOpts = () => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      url: endpoint,
+      authorization: `Bearer ${apiKey.trim()}`,
+      payload,
+    }),
+    ...(signal ? { signal } : {}),
+  })
+
+  if (explicitProxy) {
+    return await fetchImpl(explicitProxy, makeProxyOpts())
+  }
+
+  try {
+    return await fetchImpl(endpoint, makeDirectOpts())
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err
+    // Auto-fallback to local DSH server proxy when browser CORS blocks direct fetch
+    try {
+      const proxyRes = await fetchImpl('/hello84/proxy', makeProxyOpts())
+      if (proxyRes && proxyRes.status !== 404 && proxyRes.status !== 405) {
+        return proxyRes
+      }
+    } catch {
+      // Ignore fallback error and surface original failure
+    }
+    throw err
+  }
+}
+
+async function readSseMessage(res, onDelta) {
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let content = ''
+  const toolMap = new Map()
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split(/\r?\n/)
+    buffer = lines.pop() || ''
+    for (const raw of lines) {
+      const line = raw.trim()
+      if (!line.startsWith('data:')) continue
+      const dataStr = line.slice(5).trim()
+      if (!dataStr || dataStr === '[DONE]') continue
+      let chunk
+      try { chunk = JSON.parse(dataStr) } catch { continue }
+      const delta = chunk?.choices?.[0]?.delta
+      if (!delta) continue
+      if (typeof delta.content === 'string' && delta.content) {
+        content += delta.content
+        onDelta?.(delta.content, content)
+      }
+      if (Array.isArray(delta.tool_calls)) {
+        for (const tc of delta.tool_calls) {
+          const idx = tc.index ?? 0
+          if (!toolMap.has(idx)) {
+            toolMap.set(idx, {
+              id: tc.id || `call_${idx}`,
+              type: 'function',
+              function: { name: '', arguments: '' },
+            })
+          }
+          const entry = toolMap.get(idx)
+          if (tc.id) entry.id = tc.id
+          if (tc.function?.name) entry.function.name += tc.function.name
+          if (tc.function?.arguments) entry.function.arguments += tc.function.arguments
+        }
+      }
+    }
+  }
+
+  const toolCalls = [...toolMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+  return {
+    role: 'assistant',
+    content: content || null,
+    ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+  }
 }
 
 export const SIDECAR_TOOLS = [
@@ -58,13 +156,19 @@ export const SIDECAR_TOOLS = [
   },
 ]
 
-export async function runSidecarTurn({ config, messages, toolHandlers = {}, fetchImpl = globalThis.fetch }) {
+export async function runSidecarTurn({
+  config,
+  messages,
+  toolHandlers = {},
+  fetchImpl = globalThis.fetch,
+  stream = false,
+  onDelta,
+  signal,
+}) {
   if (!config?.apiKey?.trim()) {
     throw new Error('请先在设置中填写 API Key（支持 DeepSeek 或任意 OpenAI 兼容接口）')
   }
   const endpoint = `${String(config.baseUrl || DEFAULT_SIDECAR_CONFIG.baseUrl).replace(/\/+$/, '')}/chat/completions`
-  const useProxy = Boolean(config.proxyUrl?.trim())
-  const targetUrl = useProxy ? config.proxyUrl.trim() : endpoint
 
   const history = [
     {
@@ -83,38 +187,37 @@ export async function runSidecarTurn({ config, messages, toolHandlers = {}, fetc
       messages: history,
       tools: SIDECAR_TOOLS,
       temperature: 0.4,
+      ...(stream ? { stream: true } : {}),
     }
-    const fetchOpts = useProxy
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url: endpoint,
-            authorization: `Bearer ${config.apiKey.trim()}`,
-            payload,
-          }),
-        }
-      : {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${config.apiKey.trim()}`,
-          },
-          body: JSON.stringify(payload),
-        }
 
     let res
     try {
-      res = await fetchImpl(targetUrl, fetchOpts)
+      res = await fetchWithProxyFallback({
+        endpoint,
+        apiKey: config.apiKey,
+        proxyUrl: config.proxyUrl,
+        payload,
+        fetchImpl,
+        signal,
+      })
     } catch (err) {
+      if (err?.name === 'AbortError') throw err
       throw new Error(`网络/CORS 请求失败：${err?.message || err}。若目标接口未开放浏览器 CORS，请在设置中填写代理地址（如 /hello84/proxy）。`)
     }
     if (!res.ok) {
       const errText = await res.text().catch(() => '')
       throw new Error(`接口返回 HTTP ${res.status}：${errText.slice(0, 180)}`)
     }
-    const data = await res.json()
-    const msg = data?.choices?.[0]?.message
+
+    const contentType = res.headers?.get?.('content-type') || ''
+    let msg
+    if (stream && res.body && contentType.includes('text/event-stream')) {
+      msg = await readSseMessage(res, onDelta)
+    } else {
+      const data = await res.json()
+      msg = data?.choices?.[0]?.message
+      if (msg?.content && stream) onDelta?.(msg.content, msg.content)
+    }
     if (!msg) throw new Error('模型返回格式异常（缺少 choices[0].message）')
 
     const calls = msg.tool_calls || []
@@ -164,7 +267,15 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   let activeTab = 'remote'
   let showConfig = false
   let busy = false
-  const sidecarMessages = []
+  let abortCtrl = null
+  const storedHistory = prefs.get(HISTORY_KEY)
+  const sidecarMessages = Array.isArray(storedHistory)
+    ? storedHistory.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-MAX_HISTORY)
+    : []
+
+  function saveHistory() {
+    prefs.set(HISTORY_KEY, sidecarMessages.slice(-MAX_HISTORY))
+  }
 
   const root = doc.createElement('div')
   root.className = 'h84-minidsh'
@@ -194,7 +305,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
         <label>Base URL<input type="text" data-field="baseUrl"></label>
         <label>API Key<input type="password" data-field="apiKey" placeholder="sk-..."></label>
         <label>Model<input type="text" data-field="model"></label>
-        <label>Proxy (可选)<input type="text" data-field="proxyUrl" placeholder="留空直连，或填 /hello84/proxy"></label>
+        <label>Proxy (可选)<input type="text" data-field="proxyUrl" placeholder="留空直连，CORS 失败自动试 /hello84/proxy"></label>
         <button type="button" class="h84-btn" data-act="save-cfg">保存配置</button>
       </div>
       <div class="h84-sidecar-log" data-log>
@@ -214,6 +325,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   const cfgBox = root.querySelector('[data-cfg]')
   const logEl = root.querySelector('[data-log]')
   const sidecarInput = root.querySelector('[data-sidecar-input]')
+  const askBtn = root.querySelector('[data-act="ask"]')
 
   function fillConfigInputs() {
     for (const key of ['baseUrl', 'apiKey', 'model', 'proxyUrl']) {
@@ -244,12 +356,59 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     }
   }
 
+  function attachAssistantActions(item, getText) {
+    const bar = doc.createElement('div')
+    bar.className = 'h84-msg-acts'
+    bar.innerHTML = `
+      <button type="button" class="h84-btn-sm" data-mact="copy">复制</button>
+      <button type="button" class="h84-btn-sm" data-mact="fill">填入主框</button>
+      <button type="button" class="h84-btn-sm" data-mact="note">存便签</button>
+    `
+    bar.addEventListener('click', async e => {
+      const b = e.target.closest('[data-mact]')
+      if (!b) return
+      sound.click(win)
+      const txt = getText().trim()
+      if (!txt) return
+      const act = b.dataset.mact
+      if (act === 'copy') {
+        try {
+          await win.navigator.clipboard.writeText(txt)
+          notify?.('已复制副脑回复')
+        } catch {
+          notify?.('剪贴板不可用')
+        }
+      } else if (act === 'fill') {
+        const ok = bridge.fillHostDraft(txt, { replace: false })
+        notify?.(ok ? '已填入外部输入框' : '未找到外部输入框')
+      } else if (act === 'note') {
+        const idx = noteStore.appendNote('Sidecar', txt)
+        notify?.(`已存入便签第 ${idx + 1} 页`)
+      }
+    })
+    item.append(bar)
+  }
+
   function appendLog(kind, text) {
     const item = doc.createElement('div')
     item.className = `h84-msg h84-msg-${kind}`
-    item.textContent = text
+    const body = doc.createElement('div')
+    body.className = 'h84-msg-body'
+    body.textContent = text
+    item.append(body)
+    if (kind === 'assistant') {
+      attachAssistantActions(item, () => body.textContent || '')
+    }
     logEl.append(item)
     logEl.scrollTop = logEl.scrollHeight
+    return { item, body }
+  }
+
+  // Restore persisted sidecar history
+  if (sidecarMessages.length) {
+    for (const m of sidecarMessages) {
+      appendLog(m.role === 'user' ? 'user' : 'assistant', m.role === 'user' ? `> ${m.content}` : m.content)
+    }
   }
 
   const toolHandlers = {
@@ -270,28 +429,65 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     },
   }
 
+  function setBusyState(next) {
+    busy = next
+    askBtn.textContent = busy ? '停' : '问'
+    askBtn.dataset.act = busy ? 'stop' : 'ask'
+  }
+
   async function askSidecar(promptText) {
     const text = String(promptText || '').trim()
     if (!text || busy) return
-    busy = true
+    setBusyState(true)
+    abortCtrl = typeof win.AbortController === 'function' ? new win.AbortController() : new AbortController()
     sidecarMessages.push({ role: 'user', content: text })
+    saveHistory()
     appendLog('user', `> ${text}`)
+    const streamSlot = appendLog('assistant', 'THINKING…')
+    let streamed = false
+
     try {
       const { reply, toolLogs } = await runSidecarTurn({
         config: savedConfig,
         messages: sidecarMessages.slice(-10),
         toolHandlers,
         fetchImpl: win.fetch?.bind(win) || globalThis.fetch,
+        stream: true,
+        signal: abortCtrl.signal,
+        onDelta(_chunk, full) {
+          streamed = true
+          streamSlot.body.textContent = full
+          logEl.scrollTop = logEl.scrollHeight
+        },
       })
       for (const tl of toolLogs) {
-        appendLog('tool', `[TOOL:${tl.name}] ${JSON.stringify(tl.result)}`)
+        const toolNode = doc.createElement('div')
+        toolNode.className = 'h84-msg h84-msg-tool'
+        toolNode.textContent = `[TOOL:${tl.name}] ${JSON.stringify(tl.result)}`
+        logEl.insertBefore(toolNode, streamSlot.item)
       }
+      streamSlot.body.textContent = reply
       sidecarMessages.push({ role: 'assistant', content: reply })
-      appendLog('assistant', reply)
+      saveHistory()
+      logEl.scrollTop = logEl.scrollHeight
     } catch (err) {
-      appendLog('error', String(err?.message || err))
+      if (err?.name === 'AbortError') {
+        if (!streamed) streamSlot.item.remove()
+        else {
+          const partial = streamSlot.body.textContent
+          if (partial && partial !== 'THINKING…') {
+            sidecarMessages.push({ role: 'assistant', content: partial })
+            saveHistory()
+          }
+        }
+        appendLog('sys', '已中止当前副脑请求。')
+      } else {
+        streamSlot.item.remove()
+        appendLog('error', String(err?.message || err))
+      }
     } finally {
-      busy = false
+      abortCtrl = null
+      setBusyState(false)
     }
   }
 
@@ -368,8 +564,12 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
       if (!val) return
       sidecarInput.value = ''
       askSidecar(val)
+    } else if (act === 'stop') {
+      abortCtrl?.abort()
     } else if (act === 'clear-log') {
+      abortCtrl?.abort()
       sidecarMessages.length = 0
+      prefs.remove(HISTORY_KEY)
       logEl.replaceChildren()
       appendLog('sys', 'SESSION CLEARED.')
     }
@@ -384,19 +584,30 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   sidecarInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      root.querySelector('[data-act="ask"]').click()
+      if (!busy) root.querySelector('[data-act="ask"]')?.click()
     }
   })
 
-  function switchToSidecar(promptText = '') {
+  function switchToSidecar(promptText = '', { autoSend = false } = {}) {
     activeTab = 'sidecar'
     for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('is-active', b.dataset.tab === activeTab)
     for (const p of root.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== activeTab
     if (promptText) {
-      sidecarInput.value = promptText
-      sidecarInput.focus()
+      if (autoSend && savedConfig.apiKey?.trim()) {
+        askSidecar(promptText)
+      } else {
+        sidecarInput.value = promptText
+        sidecarInput.focus()
+      }
     }
   }
 
-  return { element: root, switchToSidecar, destroy: unsub }
+  return {
+    element: root,
+    switchToSidecar,
+    destroy() {
+      abortCtrl?.abort()
+      unsub()
+    },
+  }
 }

@@ -8,19 +8,51 @@ export function formatDuration(seconds) {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
 }
 
+const STATE_KEY = 'alarm.state.v1'
+
 export function createAlarmStore(win, bridge, onRing) {
   const prefs = getPrefs(win)
   const listeners = new Set()
   let timer = null
 
+  const saved = prefs.get(STATE_KEY) || {}
+  const initTotal = Number.isFinite(saved.total) && saved.total > 0 ? saved.total : 25 * 60
+  let initRunning = Boolean(saved.running)
+  let initPaused = Boolean(saved.paused)
+  let initEndAt = Number.isFinite(saved.endAt) ? saved.endAt : 0
+  let initRemaining = Number.isFinite(saved.remaining) ? Math.max(0, saved.remaining) : initTotal
+
+  if (initRunning && !initPaused) {
+    if (initEndAt > Date.now()) {
+      initRemaining = Math.max(1, Math.ceil((initEndAt - Date.now()) / 1000))
+    } else {
+      initRunning = false
+      initPaused = false
+      initEndAt = 0
+      initRemaining = initTotal
+    }
+  }
+
   let state = {
-    running: false,
-    paused: false,
-    remaining: 25 * 60,
-    total: 25 * 60,
-    label: '番茄钟',
+    running: initRunning,
+    paused: initPaused,
+    remaining: initRemaining,
+    total: initTotal,
+    endAt: initEndAt,
+    label: typeof saved.label === 'string' && saved.label ? saved.label : '番茄钟',
     watchComplete: prefs.get('alarm.watchComplete', true),
     watchAttention: prefs.get('alarm.watchAttention', true),
+  }
+
+  function persist() {
+    prefs.set(STATE_KEY, {
+      running: state.running,
+      paused: state.paused,
+      remaining: state.remaining,
+      total: state.total,
+      endAt: state.endAt,
+      label: state.label,
+    })
   }
 
   function emit() {
@@ -37,34 +69,57 @@ export function createAlarmStore(win, bridge, onRing) {
     }
   }
 
+  function tick(now = Date.now()) {
+    if (!state.running || state.paused) return
+    const nextRemaining = Math.max(0, Math.ceil((state.endAt - now) / 1000))
+    if (nextRemaining === state.remaining && nextRemaining > 0) return
+    state.remaining = nextRemaining
+    if (state.remaining <= 0) {
+      stopInterval()
+      state.running = false
+      state.paused = false
+      state.endAt = 0
+      persist()
+      sound.alarm(win, false)
+      onRing?.(`闹钟到点：${state.label}`, 'alarm')
+    }
+    emit()
+  }
+
+  function ensureInterval() {
+    stopInterval()
+    timer = win.setInterval(() => tick(), 500)
+  }
+
   function start(minutes = 25, label = '倒计时') {
     const secs = Math.max(1, Math.round(Number(minutes) * 60))
-    stopInterval()
-    state = { ...state, running: true, paused: false, remaining: secs, total: secs, label: label || '倒计时' }
-    timer = win.setInterval(() => {
-      if (!state.running || state.paused) return
-      state.remaining = Math.max(0, state.remaining - 1)
-      if (state.remaining <= 0) {
-        stopInterval()
-        state.running = false
-        state.paused = false
-        sound.alarm(win, false)
-        onRing?.(`闹钟到点：${state.label}`, 'alarm')
-      }
-      emit()
-    }, 1000)
+    const endAt = Date.now() + secs * 1000
+    state = { ...state, running: true, paused: false, remaining: secs, total: secs, endAt, label: label || '倒计时' }
+    persist()
+    ensureInterval()
     emit()
   }
 
   function togglePause() {
     if (!state.running) return
-    state.paused = !state.paused
+    if (!state.paused) {
+      state.remaining = Math.max(1, Math.ceil((state.endAt - Date.now()) / 1000))
+      state.paused = true
+      state.endAt = 0
+      stopInterval()
+    } else {
+      state.paused = false
+      state.endAt = Date.now() + state.remaining * 1000
+      ensureInterval()
+    }
+    persist()
     emit()
   }
 
   function reset() {
     stopInterval()
-    state = { ...state, running: false, paused: false, remaining: state.total }
+    state = { ...state, running: false, paused: false, remaining: state.total, endAt: 0 }
+    persist()
     emit()
   }
 
@@ -74,6 +129,15 @@ export function createAlarmStore(win, bridge, onRing) {
     prefs.set(`alarm.${key}`, bool)
     emit()
   }
+
+  if (state.running && !state.paused) {
+    ensureInterval()
+  }
+
+  const onVisibility = () => {
+    if (win.document?.visibilityState === 'visible') tick()
+  }
+  win.document?.addEventListener?.('visibilitychange', onVisibility)
 
   const unsubBridge = bridge.onTransition((prev, next, info) => {
     const wasActive = ['thinking', 'working', 'tool', 'busy'].includes(prev)
@@ -94,6 +158,7 @@ export function createAlarmStore(win, bridge, onRing) {
     start,
     togglePause,
     reset,
+    tick,
     setWatch,
     subscribe(fn) {
       listeners.add(fn)
@@ -101,6 +166,7 @@ export function createAlarmStore(win, bridge, onRing) {
     },
     destroy() {
       stopInterval()
+      win.document?.removeEventListener?.('visibilitychange', onVisibility)
       unsubBridge()
       listeners.clear()
     },

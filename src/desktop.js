@@ -1,3 +1,4 @@
+import packageInfo from '../package.json' with { type: 'json' }
 import { getPrefs } from './prefs.js'
 import { sound } from './sound.js'
 import { pixelIcon, helloBootSvg } from './icons.js'
@@ -104,7 +105,7 @@ export function mountHello84(win, bridge, cssText) {
         <button type="button" class="h84-btn-sm" data-bact="note">存便签</button>
       </div>
     </div>
-    <div class="h84-mini-mac" role="button" tabindex="0" aria-label="展开 Hello '84 复古 Macintosh">
+    <div class="h84-mini-mac" role="button" tabindex="0" aria-label="展开 Hello '84 复古 Macintosh（Alt+8）">
       <div class="h84-mini-bezel">
         <div class="h84-mini-crt" data-mini-crt>
           <span class="h84-mini-badge" data-mini-badge hidden>0</span>
@@ -121,12 +122,24 @@ export function mountHello84(win, bridge, cssText) {
   `
   stage.append(miniWrap)
 
+  const ctxMenuEl = doc.createElement('div')
+  ctxMenuEl.className = 'h84-ctx-menu'
+  ctxMenuEl.hidden = true
+  stage.append(ctxMenuEl)
+
   // --- Full 1984 Macintosh Chassis ---
   const macWrap = doc.createElement('section')
   macWrap.className = 'h84-mac-wrap'
   macWrap.hidden = true
   macWrap.setAttribute('role', 'dialog')
   macWrap.setAttribute('aria-label', "Hello '84 Macintosh")
+  const savedMacPos = prefs.get('macPos')
+  if (savedMacPos && Number.isFinite(savedMacPos.x) && Number.isFinite(savedMacPos.y)) {
+    macWrap.style.right = 'auto'
+    macWrap.style.bottom = 'auto'
+    macWrap.style.left = `${savedMacPos.x}px`
+    macWrap.style.top = `${savedMacPos.y}px`
+  }
 
   macWrap.innerHTML = `
     <div class="h84-chassis">
@@ -244,11 +257,22 @@ export function mountHello84(win, bridge, cssText) {
     }
   }
 
+  function positionBubble() {
+    const rect = miniWrap.getBoundingClientRect()
+    const vw = win.innerWidth || 1280
+    const vh = win.innerHeight || 800
+    const openRight = docked === 'left' || (rect.left > 0 && rect.left < 260 && vw - rect.right > 260)
+    const openBelow = rect.top > 0 && rect.top < 170 && vh - rect.bottom > 170
+    bubbleEl.dataset.bposX = openRight ? 'left' : 'right'
+    bubbleEl.dataset.bposY = openBelow ? 'below' : 'above'
+  }
+
   function showThoughtBubble(candidate) {
     if (!candidate) return
     activeBubbleShare = candidate
     bubbleTagEl.textContent = candidate.generationSource === 'model' ? ' InnerLife · AI' : ' InnerLife'
     bubbleTextEl.textContent = candidate.text
+    positionBubble()
     bubbleEl.hidden = false
     sound.happy(win)
     if (expanded) {
@@ -261,11 +285,11 @@ export function mountHello84(win, bridge, cssText) {
     bubbleEl.hidden = true
   }
 
-  function openSidecarWithPrompt(promptText) {
+  function openSidecarWithPrompt(promptText, opts = {}) {
     setExpanded(true)
     openApp('mini-dsh')
     const entry = openWindows.get('mini-dsh')
-    entry?.api?.switchToSidecar?.(promptText)
+    entry?.api?.switchToSidecar?.(promptText, opts)
   }
 
   bubbleEl.addEventListener('click', e => {
@@ -292,7 +316,7 @@ export function mountHello84(win, bridge, cssText) {
     } else if (act === 'chat') {
       innerLife.markUsed(share.id)
       hideThoughtBubble()
-      openSidecarWithPrompt(`关于你刚才琢磨的这点：「${share.text}」——展开说说具体怎么改？`)
+      openSidecarWithPrompt(`关于你刚才琢磨的这点：「${share.text}」——展开说说具体怎么改？`, { autoSend: true })
     }
   })
 
@@ -480,6 +504,12 @@ export function mountHello84(win, bridge, cssText) {
       closeApp(appId)
     })
 
+    bar.addEventListener('dblclick', e => {
+      if (e.target.closest('.h84-win-close')) return
+      sound.click(win)
+      winEl.classList.toggle('is-shaded')
+    })
+
     bar.addEventListener('pointerdown', e => {
       if (e.target.closest('.h84-win-close')) return
       const startX = e.clientX
@@ -530,7 +560,7 @@ export function mountHello84(win, bridge, cssText) {
   let openMenu = null
   const MENUS = {
     apple: () => [
-      { label: "About Hello '84…", run: () => showAlertBanner("Hello '84 v0.2 — 1984 Macintosh + InnerLife 伴生副脑。", 'info') },
+      { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + InnerLife 伴生副脑。`, 'info') },
       { label: '重播 hello. 开机动画', run: () => playBoot(true) },
       { label: prefs.get('skipBoot', false) ? '✓ 跳过首次开机动画' : '跳过首次开机动画', run: () => {
         const next = !prefs.get('skipBoot', false)
@@ -551,7 +581,19 @@ export function mountHello84(win, bridge, cssText) {
       { label: soundOn ? '✓ 复古提示音 (开)' : '复古提示音 (静音)', run: () => { applySound(!soundOn); notify(soundOn ? '已开启复古提示音' : '已静音') } },
       { label: '贴边收起 (右侧)', run: () => { setExpanded(false); applyDocked('right') } },
       { label: '贴边收起 (左侧)', run: () => { setExpanded(false); applyDocked('left') } },
-      { label: 'Reset Mini Position', run: () => { prefs.remove('miniPos'); applyDocked(null); miniWrap.style.left = ''; miniWrap.style.top = ''; miniWrap.style.right = '22px'; miniWrap.style.bottom = '26px' } },
+      { label: 'Reset Position', run: () => {
+        prefs.remove('miniPos')
+        prefs.remove('macPos')
+        applyDocked(null)
+        miniWrap.style.left = ''
+        miniWrap.style.top = ''
+        miniWrap.style.right = '22px'
+        miniWrap.style.bottom = '26px'
+        macWrap.style.left = ''
+        macWrap.style.top = ''
+        macWrap.style.right = '22px'
+        macWrap.style.bottom = '22px'
+      } },
     ],
   }
 
@@ -618,10 +660,143 @@ export function mountHello84(win, bridge, cssText) {
     const onUp = () => {
       win.removeEventListener('pointermove', onMove)
       win.removeEventListener('pointerup', onUp)
+      const cur = macWrap.getBoundingClientRect()
+      prefs.set('macPos', { x: Math.round(cur.left), y: Math.round(cur.top) })
     }
     win.addEventListener('pointermove', onMove)
     win.addEventListener('pointerup', onUp)
   })
+
+  // --- Viewport Clamp on Resize ---
+  function clampToViewport() {
+    const vw = win.innerWidth || 1280
+    const vh = win.innerHeight || 800
+    if (!docked && miniWrap.style.left && miniWrap.style.top) {
+      const curL = parseFloat(miniWrap.style.left)
+      const curT = parseFloat(miniWrap.style.top)
+      if (Number.isFinite(curL) && Number.isFinite(curT)) {
+        const w = miniWrap.offsetWidth || 82
+        const h = miniWrap.offsetHeight || 88
+        const nextL = Math.max(0, Math.min(Math.max(0, vw - w), curL))
+        const nextT = Math.max(0, Math.min(Math.max(0, vh - h), curT))
+        miniWrap.style.left = `${nextL}px`
+        miniWrap.style.top = `${nextT}px`
+      }
+    }
+    if (macWrap.style.left && macWrap.style.top) {
+      const curL = parseFloat(macWrap.style.left)
+      const curT = parseFloat(macWrap.style.top)
+      if (Number.isFinite(curL) && Number.isFinite(curT)) {
+        const w = macWrap.offsetWidth || 552
+        const nextL = Math.max(8, Math.min(Math.max(8, vw - w - 8), curL))
+        const nextT = Math.max(8, Math.min(Math.max(8, vh - 60), curT))
+        macWrap.style.left = `${nextL}px`
+        macWrap.style.top = `${nextT}px`
+      }
+    }
+    if (!bubbleEl.hidden) positionBubble()
+  }
+  win.addEventListener('resize', clampToViewport)
+
+  // --- Mini Mac Context Menu ---
+  function closeCtxMenu() {
+    ctxMenuEl.hidden = true
+  }
+
+  function openMiniContextMenu(clientX, clientY) {
+    const ilSnap = innerLife.getSnapshot()
+    const nextMode = SCREEN_MODES[(SCREEN_MODES.findIndex(m => m.id === screenMode) + 1) % SCREEN_MODES.length]
+    const items = [
+      { label: '展开 Hello \'84 (Alt+8)', run: () => setExpanded(true) },
+      { label: `切换屏幕 -> ${nextMode.label}`, run: () => applyScreenMode(nextMode.id) },
+      { label: soundOn ? '✓ 复古提示音 (开)' : '复古提示音 (静音)', run: () => applySound(!soundOn) },
+      { label: 'InnerLife · 立即琢磨', run: () => innerLife.tick({ manual: true, reason: 'ctxmenu' }) },
+      { label: ilSnap.dnd ? '✓ 安静模式 (不弹气泡)' : '开启安静模式 (DND)', run: () => innerLife.setConfig({ dnd: !ilSnap.dnd }) },
+      { label: docked === 'right' ? '取消贴边' : '贴右侧边缘收起', run: () => applyDocked(docked === 'right' ? null : 'right') },
+      { label: '重置小 Mac 位置', run: () => {
+        prefs.remove('miniPos')
+        applyDocked(null)
+        miniWrap.style.left = ''
+        miniWrap.style.top = ''
+        miniWrap.style.right = '22px'
+        miniWrap.style.bottom = '26px'
+      } },
+    ]
+    ctxMenuEl.replaceChildren()
+    for (const opt of items) {
+      const b = doc.createElement('button')
+      b.type = 'button'
+      b.className = 'h84-drop-item'
+      b.textContent = opt.label
+      b.addEventListener('click', () => {
+        sound.click(win)
+        closeCtxMenu()
+        opt.run()
+      })
+      ctxMenuEl.append(b)
+    }
+    const vw = win.innerWidth || 1280
+    const vh = win.innerHeight || 800
+    const menuW = 176
+    const menuH = items.length * 26 + 8
+    const left = Math.max(8, Math.min(vw - menuW - 8, clientX))
+    const top = Math.max(8, Math.min(vh - menuH - 8, clientY))
+    ctxMenuEl.style.left = `${left}px`
+    ctxMenuEl.style.top = `${top}px`
+    ctxMenuEl.hidden = false
+  }
+
+  miniMacEl.addEventListener('contextmenu', e => {
+    e.preventDefault()
+    e.stopPropagation()
+    sound.click(win)
+    openMiniContextMenu(e.clientX, e.clientY)
+  })
+
+  const onGlobalPointerDown = e => {
+    if (!ctxMenuEl.hidden && !e.composedPath?.().includes(ctxMenuEl)) {
+      closeCtxMenu()
+    }
+  }
+  doc.addEventListener('pointerdown', onGlobalPointerDown)
+
+  // --- Global Keyboard Shortcuts (Alt+8 / Cmd|Ctrl+Shift+8, Esc) ---
+  const onGlobalKeyDown = e => {
+    const isToggle =
+      (e.altKey && !e.ctrlKey && !e.metaKey && e.key === '8') ||
+      ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === '8' || e.key === '*'))
+    if (isToggle) {
+      e.preventDefault()
+      sound.click(win)
+      closeCtxMenu()
+      setExpanded(!expanded)
+      return
+    }
+    if (e.key === 'Escape') {
+      if (!ctxMenuEl.hidden) {
+        closeCtxMenu()
+        return
+      }
+      if (!expanded) return
+      if (!dropdownEl.hidden) {
+        closeDropdown()
+        return
+      }
+      if (!alertEl.hidden) {
+        alertEl.hidden = true
+        return
+      }
+      const focusedWin = windowsLayerEl.querySelector('.h84-win.is-focused')
+      if (focusedWin?.dataset?.app) {
+        closeApp(focusedWin.dataset.app)
+        const remaining = [...windowsLayerEl.querySelectorAll('.h84-win')]
+        if (remaining.length) focusWindow(remaining.at(-1))
+        return
+      }
+      setExpanded(false)
+    }
+  }
+  win.addEventListener('keydown', onGlobalKeyDown)
 
   // --- Dragging Mini Mac + Edge Docking ---
   let miniDragged = false
@@ -662,8 +837,10 @@ export function mountHello84(win, bridge, cssText) {
     expanded = Boolean(next)
     macWrap.hidden = !expanded
     miniWrap.hidden = expanded
+    closeCtxMenu()
     if (expanded) {
       miniWrap.classList.remove('is-alerting')
+      clampToViewport()
       playBoot(false)
       if (!openWindows.size) openApp('mini-dsh')
     }
@@ -695,6 +872,7 @@ export function mountHello84(win, bridge, cssText) {
   applyScreenMode(screenMode)
   applySound(soundOn)
   applyDocked(docked)
+  clampToViewport()
   applyHostStatus(bridge.getSnapshot())
   const unsubBridge = bridge.subscribe(applyHostStatus)
 
@@ -707,11 +885,15 @@ export function mountHello84(win, bridge, cssText) {
     closeApp,
     applyScreenMode,
     getScreenMode: () => screenMode,
+    clampToViewport,
     destroy() {
       win.clearInterval(clockTimer)
       win.clearInterval(sceneTimer)
       win.clearTimeout(toastTimer)
       win.clearTimeout(bootTimer)
+      win.removeEventListener('resize', clampToViewport)
+      win.removeEventListener('keydown', onGlobalKeyDown)
+      doc.removeEventListener('pointerdown', onGlobalPointerDown)
       unsubBridge()
       unsubInnerLife()
       innerLife.destroy()

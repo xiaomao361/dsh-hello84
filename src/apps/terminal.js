@@ -4,6 +4,44 @@ import { runSidecarTurn, DEFAULT_SIDECAR_CONFIG } from './mini-dsh.js'
 import { getPrefs } from '../prefs.js'
 
 const SIDECAR_CONFIG_KEY = 'minidsh.config.v1'
+const HISTORY_KEY = 'terminal.history.v1'
+const MAX_TERM_HISTORY = 50
+
+const COMMANDS = [
+  'help', 'status', 'ls', 'cd', 'open', 'draft', 'send', 'ask',
+  'think', 'note', 'cat', 'alarm', 'mode', 'sound', 'export', 'hello', 'clear',
+]
+
+const SUB_COMPLETIONS = {
+  ls: ['sessions', 'notes', 'thoughts', 'apps'],
+  open: ['mini-dsh', 'innerlife', 'terminal', 'notepad', 'floppy', 'alarm', 'macpaint', 'minesweeper'],
+  mode: ['classic', 'green', 'amber'],
+  sound: ['on', 'off'],
+  cat: ['note'],
+}
+
+export function completeCommand(rawInput) {
+  const raw = String(rawInput || '')
+  const trimmedLeft = raw.trimStart()
+  if (!trimmedLeft) return { next: raw, matches: COMMANDS }
+  const parts = trimmedLeft.split(/\s+/)
+  const endsWithSpace = /\s$/.test(raw)
+
+  if (parts.length === 1 && !endsWithSpace) {
+    const prefix = parts[0].toLowerCase()
+    const matches = COMMANDS.filter(c => c.startsWith(prefix))
+    if (matches.length === 1) return { next: `${matches[0]} `, matches }
+    return { next: raw, matches }
+  }
+
+  const cmd = parts[0].toLowerCase()
+  const pool = SUB_COMPLETIONS[cmd]
+  if (!pool) return { next: raw, matches: [] }
+  const argPrefix = endsWithSpace ? '' : (parts[1] || '').toLowerCase()
+  const matches = pool.filter(item => item.startsWith(argPrefix))
+  if (matches.length === 1) return { next: `${cmd} ${matches[0]} `, matches }
+  return { next: raw, matches }
+}
 
 const MAC_ASCII = [
   '  .----------------.',
@@ -28,6 +66,7 @@ const HELP_TEXT = [
   '  ask <问题>          在终端内直连旁路副脑 (需配 Key)',
   '  think               触发 InnerLife 现在琢磨一下',
   '  note <内容>         记一条新便签到 Note Pad',
+  '  cat note [页码]     查看 Note Pad 指定页正文',
   '  alarm <分钟> [标签]  启动复古闹钟 (alarm reset 重置)',
   '  mode <classic|green|amber>  切换 CRT 屏幕模式',
   '  sound <on|off>      开关复古提示音',
@@ -143,6 +182,20 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       return { output: `OK: 已写入 Note Pad 第 ${idx + 1} 页` }
     }
 
+    if (cmd === 'cat') {
+      const parts = arg.split(/\s+/).filter(Boolean)
+      if (!parts.length || (parts[0].toLowerCase() !== 'note' && parts[0].toLowerCase() !== 'notes')) {
+        return { output: '用法: cat note [页码]' }
+      }
+      const snap = noteStore.getSnapshot()
+      const pageNum = parts[1] ? Number(parts[1]) : snap.index + 1
+      if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > snap.pages.length) {
+        return { output: `ERR: 页码超出范围（1-${snap.pages.length}）` }
+      }
+      const body = snap.pages[pageNum - 1] || '(空页)'
+      return { output: `--- Note Pad P${pageNum}/${snap.pages.length} ---\n${body}` }
+    }
+
     if (cmd === 'alarm') {
       if (arg === 'reset' || arg === 'stop') {
         alarmStore.reset()
@@ -219,9 +272,11 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
 
 export function renderTerminal(doc, ctx) {
   const { win } = ctx
+  const prefs = getPrefs(win)
   const engine = createTerminalEngine(ctx)
-  const history = []
-  let histPos = -1
+  const savedHist = prefs.get(HISTORY_KEY)
+  const history = Array.isArray(savedHist) ? savedHist.filter(x => typeof x === 'string').slice(-MAX_TERM_HISTORY) : []
+  let histPos = history.length
   let running = false
 
   const root = doc.createElement('div')
@@ -230,7 +285,7 @@ export function renderTerminal(doc, ctx) {
     <div class="h84-term-out" data-out></div>
     <div class="h84-term-in">
       <span class="h84-term-prompt">84&gt;</span>
-      <input type="text" class="h84-term-input" data-in placeholder="输入 help 查看指令…" autocomplete="off" spellcheck="false">
+      <input type="text" class="h84-term-input" data-in placeholder="输入 help 查看指令（Tab 补全）…" autocomplete="off" spellcheck="false">
     </div>
   `
 
@@ -246,13 +301,17 @@ export function renderTerminal(doc, ctx) {
     outEl.scrollTop = outEl.scrollHeight
   }
 
-  appendLine("HELLO '84 SHELL v0.2 — 输入 help 查看指令 (支持 ↑/↓ 历史)", 'sys')
+  appendLine("HELLO '84 SHELL v0.3 — 输入 help 查看指令 (支持 Tab 补全 & ↑/↓ 历史)", 'sys')
 
   async function submit() {
     const val = inEl.value.trim()
     if (!val || running) return
     sound.click(win)
-    history.push(val)
+    if (history.at(-1) !== val) {
+      history.push(val)
+      if (history.length > MAX_TERM_HISTORY) history.shift()
+      prefs.set(HISTORY_KEY, history)
+    }
     histPos = history.length
     inEl.value = ''
     appendLine(`84> ${val}`, 'cmd')
@@ -271,6 +330,14 @@ export function renderTerminal(doc, ctx) {
     if (e.key === 'Enter') {
       e.preventDefault()
       submit()
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      const res = completeCommand(inEl.value)
+      if (res.next !== inEl.value) {
+        inEl.value = res.next
+      } else if (res.matches.length > 1) {
+        appendLine(`候选项: ${res.matches.join('  ')}`, 'sys')
+      }
     } else if (e.key === 'ArrowUp') {
       if (!history.length) return
       e.preventDefault()

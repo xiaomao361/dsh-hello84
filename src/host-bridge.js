@@ -6,6 +6,10 @@ export function sanitizePaths(text) {
     .replace(/\/Users\/[^/\s"'`]+/g, '/Users/<user>')
     .replace(/\/home\/[^/\s"'`]+/g, '/home/<user>')
     .replace(/[A-Za-z]:\\Users\\[^\\\s"'`]+/g, 'C:\\Users\\<user>')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._\-~+/]+=*/gi, '$1<redacted>')
+    .replace(/\b(sk-(?:proj-|ant-|live-|test-)?)[A-Za-z0-9_\-]{12,}/g, '$1<redacted>')
+    .replace(/\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{12,}/g, '$1<redacted>')
+    .replace(/\b(AIza)[0-9A-Za-z_\-]{20,}/g, '$1<redacted>')
 }
 
 export function extractDomMessages(doc) {
