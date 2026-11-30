@@ -6,10 +6,34 @@
 
 <p align="center">
   在 DeepSeek Harness（DSH）窗口角落养一台活着的 1984 复古 Macintosh。<br>
-  <strong>不绑定任何主题</strong>（Shadow DOM 严格样式隔离）· 零原生依赖 · Windows / macOS / Linux 开箱即用
+  <strong>独立悬浮挂件</strong> · Shadow DOM 样式隔离 · 零原生依赖
 </p>
 
 ---
+
+## 安装或升级
+
+从 npm 安装 `dsh-hello84@0.3.1`。升级已有插件也使用同一条命令。按使用的 DSH 版本选择对应的 profile。
+
+**桌面版**首次安装前，先启动一次 DeepSeek Harness 以初始化 profile，再完全退出应用。用桌面版自带的 CLI 执行以下命令。
+
+```sh
+dsh plugin --profile desktop add dsh-hello84@0.3.1
+```
+
+在 macOS 上，若终端找不到 `dsh`，标准安装位置的 CLI 是 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"`。用这个带引号的路径替换命令开头的 `dsh` 即可。
+
+**Web 版**在运行 DSH 的机器上执行以下命令。
+
+```sh
+dsh plugin --profile web add dsh-hello84@0.3.1
+```
+
+重新启动相应的 DSH，点击角落的小 Mac，在它的 Apple 菜单中选择 **About Hello '84…**，可查看已加载的插件版本。
+
+### 0.3.1 修复
+
+修复桌面版启用挂件后，拖动 DSH 标题栏可能无法移动主窗口的问题。透明挂件层的宽高现在都为零，小 Mac 机身、思绪气泡和菜单仍可接收鼠标操作，标题栏空白区域由 DSH 处理。
 
 ## 核心特性
 
@@ -27,11 +51,11 @@
   1. **Mini DSH（双模套娃客户端）**：
      - *零配置模式*：同步外部 DSH 会话列表与状态，点击直切主会话，终端直接填入/发送外部输入框。
      - *配 Key 模式*：支持 DeepSeek / 任意 OpenAI 兼容接口独立旁路对话（不污染主会话），一键抓取外部草稿或最近回复进行「润色 / 挑刺 / 翻译 / 总结」，支持调用本地工具（`write_note`、`set_alarm`、`fill_host_draft`）。
-  2. **InnerLife（内心剧场）**：管理自动琢磨开关、性格、待说思绪池与琢磨日志。
-  3. **Terminal（1984 复古命令行）**：反色像素终端，纯键盘操控 DSH 与小 Mac，支持 `↑/↓` 历史命令。
+  2. **InnerLife（内心剧场）**：管理自动琢磨、性格和待说思绪。开启「安静」后，后台思绪照常入池，主动气泡暂停。
+  3. **Terminal（1984 复古命令行）**：用 `Tab` 补全命令，按 `↑` / `↓` 回看历史。最近 50 条命令保存在当前客户端。
   4. **Note Pad（经典翻页便签）**：左下角折角翻页，`localStorage` 持久化，一键注入外部 DSH 输入框。
-  5. **Floppy Disk（3.5 寸软盘导出）**：一键导出当前会话为 Markdown，或渲染成 **1984 Macintosh 窗口风格 PNG 分享长图**（默认自动脱敏本机路径）。
-  6. **Alarm Clock（复古闹钟）**：番茄钟 / 自定义倒计时 + 外部任务跑完 / 卡审批 / 出错时复古提示音提醒。
+  5. **Floppy Disk（3.5 寸软盘导出）**：将当前会话已加载的内容导出为 Markdown 或 **1984 Macintosh 窗口风格 PNG 长图**。默认遮盖常见用户目录、Bearer 令牌及部分 API 密钥格式。
+  6. **Alarm Clock（复古闹钟）**：设置番茄钟或自定义倒计时，刷新后继续尚未到期的计时。可对任务完成、等待审批或出错开启提示音。
   7. **MacPaint Lite**：1-bit 像素画板（画笔 / 喷枪 / 橡皮 / 存 PNG）。
   8. **Minesweeper**：经典 9×9 扫雷（首击必安全，左键翻开、右键插旗）。
 
@@ -39,8 +63,11 @@
 
 ## Terminal 快捷指令速查
 
+按 `Alt+8` 或 `⌘/Ctrl+Shift+8` 展开和收起小 Mac。右击角落的小 Mac 可打开快捷菜单，双击小 Mac 内的窗口标题栏可折叠或展开窗口内容。
+
 | 指令 | 说明 |
 | --- | --- |
+| `help` | 显示内置命令列表 |
 | `status` | 查看外部 DSH 会话状态与 InnerLife 运行概况 |
 | `ls [sessions\|notes\|thoughts\|apps]` | 列出外部会话、便签页、InnerLife 思绪或桌面应用 |
 | `cd <编号\|关键词>` | 切换外部 DSH 主会话 |
@@ -49,6 +76,7 @@
 | `ask <问题>` | 在终端内直连旁路副脑（需配 Key，支持工具调用） |
 | `think` | 立即触发一次 InnerLife 琢磨 |
 | `note <内容>` | 记一条新便签到 Note Pad |
+| `cat note [页码]` | 读取指定便签页，省略页码时读取当前页 |
 | `alarm <分钟> [标签]` | 启动复古闹钟（`alarm reset` 重置） |
 | `mode <classic\|green\|amber>` | 切换 CRT 屏幕模式 |
 | `sound <on\|off>` | 开关复古提示音 |
@@ -59,8 +87,8 @@
 
 ## 旁路副脑与 CORS 说明
 
-- 在 **Mini DSH → 旁路副脑 → `⚙ API`** 中填写 `API Key` 即可启用模型能力（默认 Base URL 为 `https://api.deepseek.com/v1`，默认模型 `deepseek-flash`，兼容任意 OpenAI 协议接口）。
-- 若目标接口未开放浏览器 CORS，可在 `Proxy` 栏填写代理地址；当宿主 DSH 服务端支持插件路由时，[index.js](./index.js) 会自动挂载零依赖本地代理 `/hello84/proxy`。
+- 在 **Mini DSH → 旁路副脑 → ⚙ API** 填写 API Key。默认 Base URL 为 `https://api.deepseek.com/v1`，默认模型为 `deepseek-flash`。也可配置兼容 OpenAI Chat Completions 的接口，支持流式显示回复。
+- `Proxy` 留空时先直连接口。网络或 CORS 导致直连失败时，插件会尝试宿主的 `/hello84/proxy`，该路由需要 DSH 服务端支持。若使用自定义代理，请填写受信任的地址，因为代理会接收请求内容和 API Key。
 
 ---
 

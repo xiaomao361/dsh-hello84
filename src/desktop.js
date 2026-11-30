@@ -47,7 +47,9 @@ export function mountHello84(win, bridge, cssText) {
 
   const host = doc.createElement('div')
   host.id = 'dsh-hello84-host'
-  host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;'
+  // Keep the shadow host zero-sized instead of inset:0 so it never occludes
+  // Electron's -webkit-app-region: drag titlebar on the host DSH window.
+  host.style.cssText = 'position:fixed;bottom:0;right:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147483000;'
   const shadow = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host
   const styleEl = doc.createElement('style')
   styleEl.textContent = cssText || ''

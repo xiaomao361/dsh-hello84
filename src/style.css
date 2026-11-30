@@ -4,6 +4,10 @@
 }
 
 .h84-stage {
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
   --h84-bg: #f4f4ec;
   --h84-surface: #ffffff;
   --h84-fg: #111111;
@@ -74,6 +78,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   position: fixed;
   pointer-events: auto;
   user-select: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
   transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -284,6 +290,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
   z-index: 400;
 }
 .h84-ctx-menu[hidden] { display: none; }
@@ -389,6 +397,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   width: 552px;
   max-width: calc(100vw - 24px);
   pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 .h84-chassis {
