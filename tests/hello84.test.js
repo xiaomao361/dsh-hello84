@@ -11,7 +11,10 @@ import { createMinesweeperGame } from '../src/apps/minesweeper.js'
 import { createInnerLifeEngine, isNoShareOutput, shareSimilarity } from '../src/innerlife.js'
 import { createTerminalEngine, completeCommand } from '../src/apps/terminal.js'
 import { mountHello84 } from '../src/desktop.js'
-import { validateProxyTarget } from '../index.js'
+import { validateProxyTarget, buildUpstreamProxyHeaders } from '../index.js'
+import { resolveProtocol, buildEndpoint, toAnthropicPayload } from '../src/llm-client.js'
+import { getPrefs } from '../src/prefs.js'
+import { getLang } from '../src/i18n.js'
 
 function makeDom() {
   const dom = new JSDOM(`<!doctype html><html><body>
@@ -429,6 +432,198 @@ test('Terminal Tab completion and Desktop hotkeys / WindowShade / context menu w
   const mini = widget.shadow.querySelector('.h84-mini-mac')
   mini.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
   assert.equal(widget.shadow.querySelector('.h84-ctx-menu').hidden, false)
+
+  widget.destroy()
+})
+
+test('P0 InnerLife empty inbox does not pollute pending, cleans legacy explore cards, and deduplicates manual ticks', async () => {
+  const win = makeDom()
+  // Seed legacy explore card in storage before engine initializes
+  getPrefs(win).set('innerlife.v1', {
+    candidates: [
+      { id: 'old_1', text: '旧空扫描卡片', source: 'explore', status: 'pending', createdAt: Date.now() },
+      { id: 'keep_1', text: '真实待说思绪', source: 'error', status: 'pending', createdAt: Date.now() },
+    ],
+  })
+
+  const bridge = createHostBridge(win)
+  const il = createInnerLifeEngine(win, bridge)
+
+  // Legacy explore card is filtered out on load()
+  assert.equal(il.getSnapshot().pending.length, 1)
+  assert.equal(il.getSnapshot().pending[0].id, 'keep_1')
+
+  // Repeated manual ticks with empty inbox never create pending cards
+  const r1 = await il.tick({ manual: true, reason: 'manual' })
+  const r2 = await il.tick({ manual: true, reason: 'manual' })
+  assert.equal(r1.outcome, 'no_material')
+  assert.equal(r2.outcome, 'no_material')
+  assert.equal(il.getSnapshot().pending.length, 1)
+  assert.equal(il.getSnapshot().thoughts[0].kind, 'idle_scan')
+
+  // Exact duplicate pending thought on manual tick is suppressed
+  il.pushInbox('error', '构建失败')
+  const first = await il.tick({ manual: true, reason: 'manual' })
+  assert.equal(first.outcome, 'shared')
+  assert.equal(il.getSnapshot().pending.length, 2)
+
+  il.pushInbox('error', '构建失败')
+  const dup = await il.tick({ manual: true, reason: 'manual' })
+  assert.equal(dup.outcome, 'dedup')
+  assert.equal(il.getSnapshot().pending.length, 2)
+
+  il.destroy()
+})
+
+test('Proxy validates Anthropic /messages endpoints and strictly whitelists forwarded headers', () => {
+  assert.equal(validateProxyTarget('https://api.anthropic.com/v1/messages').ok, true)
+  assert.equal(validateProxyTarget('https://api.deepseek.com/v1/chat/completions').ok, true)
+  assert.equal(validateProxyTarget('http://127.0.0.1:8080/v1/messages').ok, false)
+  assert.equal(validateProxyTarget('https://api.anthropic.com/v1/files').ok, false)
+
+  const headers = buildUpstreamProxyHeaders({
+    headers: {
+      'x-api-key': 'sk-ant-123',
+      'anthropic-version': '2023-06-01',
+      Cookie: 'session=evil',
+      'X-Custom-Inject': 'nope',
+    },
+  })
+  assert.equal(headers['x-api-key'], 'sk-ant-123')
+  assert.equal(headers['anthropic-version'], '2023-06-01')
+  assert.equal(headers.Cookie, undefined)
+  assert.equal(headers['X-Custom-Inject'], undefined)
+})
+
+test('Sidecar and InnerLife support Anthropic dual-protocol, tool_use, SSE, and independent InnerLife model config', async () => {
+  assert.equal(resolveProtocol({ provider: 'anthropic' }), 'anthropic')
+  assert.equal(buildEndpoint({ baseUrl: 'https://api.anthropic.com', protocol: 'anthropic' }), 'https://api.anthropic.com/v1/messages')
+
+  const antPayload = toAnthropicPayload({
+    model: 'claude-sonnet-4-5',
+    messages: [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'hi' },
+    ],
+  })
+  assert.equal(antPayload.system, 'sys')
+  assert.equal(antPayload.messages.length, 1)
+
+  const seen = []
+  let wrote = null
+  const encoder = new TextEncoder()
+  const fakeFetch = async (url, opts) => {
+    seen.push({ url, headers: opts.headers, body: JSON.parse(opts.body) })
+    if (seen.length === 1) {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        async json() {
+          return {
+            content: [
+              { type: 'tool_use', id: 'toolu_1', name: 'write_note', input: { title: 'Claude', content: 'Anthropic OK' } },
+            ],
+          }
+        },
+      }
+    }
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"已写入"}}\n\n'))
+        controller.enqueue(encoder.encode('data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"便签！"}}\n\n'))
+        controller.close()
+      },
+    })
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/event-stream' }),
+      body: stream,
+    }
+  }
+
+  const chunks = []
+  const res = await runSidecarTurn({
+    config: { provider: 'anthropic', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', apiKey: 'sk-ant-test', model: 'claude-sonnet-4-5' },
+    messages: [{ role: 'user', content: '记一下' }],
+    toolHandlers: {
+      write_note(args) {
+        wrote = args
+        return { ok: true, page: 1 }
+      },
+    },
+    stream: true,
+    onDelta: d => chunks.push(d),
+    fetchImpl: fakeFetch,
+  })
+
+  assert.equal(seen[0].url, 'https://api.anthropic.com/v1/messages')
+  assert.equal(seen[0].headers['x-api-key'], 'sk-ant-test')
+  assert.equal(seen[0].headers['anthropic-version'], '2023-06-01')
+  assert.deepEqual(wrote, { title: 'Claude', content: 'Anthropic OK' })
+  assert.deepEqual(chunks, ['已写入', '便签！'])
+  assert.equal(res.reply, '已写入便签！')
+
+  // InnerLife independent model config overrides Sidecar
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const il = createInnerLifeEngine(win, bridge)
+  il.setModelConfig({
+    followSidecar: false,
+    provider: 'anthropic',
+    protocol: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    apiKey: 'sk-ant-il',
+    model: 'claude-haiku-4-5',
+  })
+  const snap = il.getSnapshot()
+  assert.equal(snap.followSidecar, false)
+  assert.equal(snap.protocol, 'anthropic')
+  assert.equal(snap.modelName, 'claude-haiku-4-5')
+  assert.equal(snap.hasApiKey, true)
+  il.destroy()
+})
+
+test('Control Panel, Pet Mac, Alarm Breathe 60s, and bilingual toggle work without regressing zero-sized host', () => {
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '.h84-stage{}')
+
+  // Default language is Chinese for backward compatibility
+  assert.equal(getLang(win), 'zh')
+  // Zero-sized host preserved for DSH titlebar dragging
+  assert.equal(widget.host.style.width, '0px')
+  assert.equal(widget.host.style.height, '0px')
+
+  // Pet Mac in collapsed state shows bubble without share action buttons and allows dismiss
+  widget.petMac()
+  const bubble = widget.shadow.querySelector('[data-bubble]')
+  assert.equal(bubble.hidden, false)
+  assert.equal(bubble.querySelector('.h84-bubble-acts').hidden, true)
+  bubble.querySelector('[data-bact="dismiss"]').click()
+  assert.equal(bubble.hidden, true)
+
+  // Open Control Panel and switch language to English, then back to Chinese
+  widget.setExpanded(true)
+  const remoteInput = widget.shadow.querySelector('[data-remote-input]')
+  remoteInput.value = '草稿还没发出'
+  widget.openApp('settings')
+  const setWin = widget.shadow.querySelector('[data-app="settings"]')
+  assert.ok(setWin)
+  setWin.querySelector('[data-set-lang="en"]').click()
+  assert.equal(getLang(win), 'en')
+  assert.equal(widget.shadow.querySelector('[data-remote-input]'), remoteInput)
+  assert.equal(remoteInput.value, '草稿还没发出')
+  widget.shadow.querySelector('[data-app="settings"] [data-set-lang="zh"]').click()
+  assert.equal(getLang(win), 'zh')
+
+  // Alarm Breathe 60s starts guided breathing countdown
+  widget.openApp('alarm')
+  const alarmWin = widget.shadow.querySelector('[data-app="alarm"]')
+  alarmWin.querySelector('[data-act="breathe"]').click()
+  assert.equal(alarmWin.querySelector('[data-cd]').textContent, '01:00')
+  assert.match(alarmWin.querySelector('[data-label]').textContent, /吸气/)
 
   widget.destroy()
 })

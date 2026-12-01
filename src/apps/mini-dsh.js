@@ -1,111 +1,32 @@
 import { getPrefs } from '../prefs.js'
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
+import {
+  DEFAULT_SIDECAR_CONFIG,
+  LLM_PROVIDERS,
+  fetchWithProxyFallback,
+  requestChatCompletion,
+  resolveProtocol,
+} from '../llm-client.js'
+
+export { DEFAULT_SIDECAR_CONFIG, LLM_PROVIDERS, fetchWithProxyFallback }
 
 const CONFIG_KEY = 'minidsh.config.v1'
 const HISTORY_KEY = 'minidsh.history.v1'
 const MAX_HISTORY = 20
 
-export const DEFAULT_SIDECAR_CONFIG = {
-  baseUrl: 'https://api.deepseek.com/v1',
-  apiKey: '',
-  model: 'deepseek-flash',
-  proxyUrl: '',
-}
-
-export async function fetchWithProxyFallback({ endpoint, apiKey, proxyUrl, payload, fetchImpl = globalThis.fetch, signal }) {
-  const explicitProxy = String(proxyUrl || '').trim()
-  const makeDirectOpts = () => ({
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey.trim()}`,
-    },
-    body: JSON.stringify(payload),
-    ...(signal ? { signal } : {}),
-  })
-  const makeProxyOpts = () => ({
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      url: endpoint,
-      authorization: `Bearer ${apiKey.trim()}`,
-      payload,
-    }),
-    ...(signal ? { signal } : {}),
-  })
-
-  if (explicitProxy) {
-    return await fetchImpl(explicitProxy, makeProxyOpts())
+// Both model editors share one saved config. Keep credentials and their
+// destination together when another window changes the connection.
+export function syncSidecarForm(form, fieldAttribute, saved, incoming) {
+  const next = { ...DEFAULT_SIDECAR_CONFIG, ...incoming }
+  next.protocol = resolveProtocol(next)
+  const connectionChanged = ['provider', 'protocol', 'baseUrl', 'proxyUrl', 'apiKey']
+    .some(key => saved[key] !== next[key])
+  for (const el of form.querySelectorAll(`[${fieldAttribute}]`)) {
+    const key = el.getAttribute(fieldAttribute)
+    if (connectionChanged || saved[key] !== next[key]) el.value = next[key] || ''
   }
-
-  try {
-    return await fetchImpl(endpoint, makeDirectOpts())
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err
-    // Auto-fallback to local DSH server proxy when browser CORS blocks direct fetch
-    try {
-      const proxyRes = await fetchImpl('/hello84/proxy', makeProxyOpts())
-      if (proxyRes && proxyRes.status !== 404 && proxyRes.status !== 405) {
-        return proxyRes
-      }
-    } catch {
-      // Ignore fallback error and surface original failure
-    }
-    throw err
-  }
-}
-
-async function readSseMessage(res, onDelta) {
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  let content = ''
-  const toolMap = new Map()
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() || ''
-    for (const raw of lines) {
-      const line = raw.trim()
-      if (!line.startsWith('data:')) continue
-      const dataStr = line.slice(5).trim()
-      if (!dataStr || dataStr === '[DONE]') continue
-      let chunk
-      try { chunk = JSON.parse(dataStr) } catch { continue }
-      const delta = chunk?.choices?.[0]?.delta
-      if (!delta) continue
-      if (typeof delta.content === 'string' && delta.content) {
-        content += delta.content
-        onDelta?.(delta.content, content)
-      }
-      if (Array.isArray(delta.tool_calls)) {
-        for (const tc of delta.tool_calls) {
-          const idx = tc.index ?? 0
-          if (!toolMap.has(idx)) {
-            toolMap.set(idx, {
-              id: tc.id || `call_${idx}`,
-              type: 'function',
-              function: { name: '', arguments: '' },
-            })
-          }
-          const entry = toolMap.get(idx)
-          if (tc.id) entry.id = tc.id
-          if (tc.function?.name) entry.function.name += tc.function.name
-          if (tc.function?.arguments) entry.function.arguments += tc.function.arguments
-        }
-      }
-    }
-  }
-
-  const toolCalls = [...toolMap.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)
-  return {
-    role: 'assistant',
-    content: content || null,
-    ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
-  }
+  Object.assign(saved, next)
 }
 
 export const SIDECAR_TOOLS = [
@@ -164,16 +85,20 @@ export async function runSidecarTurn({
   stream = false,
   onDelta,
   signal,
+  lang = 'zh',
 }) {
   if (!config?.apiKey?.trim()) {
-    throw new Error('请先在设置中填写 API Key（支持 DeepSeek 或任意 OpenAI 兼容接口）')
+    throw new Error(
+      lang === 'en'
+        ? 'Please set an API Key in settings first (DeepSeek / OpenAI / Anthropic)'
+        : '请先在设置中填写 API Key（支持 DeepSeek / OpenAI / Anthropic）'
+    )
   }
-  const endpoint = `${String(config.baseUrl || DEFAULT_SIDECAR_CONFIG.baseUrl).replace(/\/+$/, '')}/chat/completions`
 
   const history = [
     {
       role: 'system',
-      content: '你是运行在 1984 Macintosh 里的 Mini DSH 旁路副脑。回答简洁、直接、实用，默认用中文。必要时可调用 write_note、set_alarm 或 fill_host_draft 工具。',
+      content: t(lang, 'miniDsh', 'systemPrompt'),
     },
     ...messages,
   ]
@@ -182,43 +107,35 @@ export async function runSidecarTurn({
   let finalReply = ''
 
   for (let step = 0; step < 3; step++) {
-    const payload = {
-      model: config.model || 'deepseek-flash',
-      messages: history,
-      tools: SIDECAR_TOOLS,
-      temperature: 0.4,
-      ...(stream ? { stream: true } : {}),
-    }
-
-    let res
+    let result
     try {
-      res = await fetchWithProxyFallback({
-        endpoint,
-        apiKey: config.apiKey,
-        proxyUrl: config.proxyUrl,
-        payload,
+      result = await requestChatCompletion({
+        config,
+        messages: history,
+        tools: SIDECAR_TOOLS,
+        temperature: 0.4,
+        maxTokens: 1024,
+        stream,
+        onDelta,
         fetchImpl,
         signal,
       })
     } catch (err) {
       if (err?.name === 'AbortError') throw err
-      throw new Error(`网络/CORS 请求失败：${err?.message || err}。若目标接口未开放浏览器 CORS，请在设置中填写代理地址（如 /hello84/proxy）。`)
-    }
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '')
-      throw new Error(`接口返回 HTTP ${res.status}：${errText.slice(0, 180)}`)
+      if (String(err?.message || '').startsWith('HTTP ')) {
+        throw new Error(lang === 'en' ? `API returned ${err.message}` : `接口返回 ${err.message}`)
+      }
+      throw new Error(
+        lang === 'en'
+          ? `Network/CORS request failed: ${err?.message || err}. If the endpoint blocks browser CORS, configure proxy (e.g. /hello84/proxy).`
+          : `网络/CORS 请求失败：${err?.message || err}。若目标接口未开放浏览器 CORS，请在设置中填写代理地址（如 /hello84/proxy）。`
+      )
     }
 
-    const contentType = res.headers?.get?.('content-type') || ''
-    let msg
-    if (stream && res.body && contentType.includes('text/event-stream')) {
-      msg = await readSseMessage(res, onDelta)
-    } else {
-      const data = await res.json()
-      msg = data?.choices?.[0]?.message
-      if (msg?.content && stream) onDelta?.(msg.content, msg.content)
+    const msg = result?.msg
+    if (!msg) {
+      throw new Error(lang === 'en' ? 'Invalid model response format' : '模型返回格式异常（缺少回复内容）')
     }
-    if (!msg) throw new Error('模型返回格式异常（缺少 choices[0].message）')
 
     const calls = msg.tool_calls || []
     if (!calls.length) {
@@ -231,24 +148,27 @@ export async function runSidecarTurn({
       const name = call.function?.name
       let args = {}
       try { args = JSON.parse(call.function?.arguments || '{}') } catch {}
-      let result = { ok: false, error: `Unknown tool: ${name}` }
+      let toolRes = { ok: false, error: `Unknown tool: ${name}` }
       if (typeof toolHandlers[name] === 'function') {
         try {
-          result = await toolHandlers[name](args)
+          toolRes = await toolHandlers[name](args)
         } catch (err) {
-          result = { ok: false, error: String(err?.message || err) }
+          toolRes = { ok: false, error: String(err?.message || err) }
         }
       }
-      toolLogs.push({ name, args, result })
+      toolLogs.push({ name, args, result: toolRes })
       history.push({
         role: 'tool',
         tool_call_id: call.id,
-        content: JSON.stringify(result),
+        content: JSON.stringify(toolRes),
       })
     }
   }
 
-  return { reply: finalReply || '（工具已执行完毕）', toolLogs }
+  return {
+    reply: finalReply || (lang === 'en' ? '(Tools completed)' : '（工具已执行完毕）'),
+    toolLogs,
+  }
 }
 
 const STATUS_GLYPH = {
@@ -261,9 +181,14 @@ const STATUS_GLYPH = {
   error: '✕',
 }
 
-export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify }) {
+export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchImpl, notify }) {
   const prefs = getPrefs(win)
+  const lang = getLang(win)
+  const tr = (key, ...args) => t(lang, 'miniDsh', key, ...args)
+  const en = lang === 'en'
+
   const savedConfig = { ...DEFAULT_SIDECAR_CONFIG, ...(prefs.get(CONFIG_KEY) || {}) }
+  savedConfig.protocol = resolveProtocol(savedConfig)
   let activeTab = 'remote'
   let showConfig = false
   let busy = false
@@ -277,44 +202,53 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     prefs.set(HISTORY_KEY, sidecarMessages.slice(-MAX_HISTORY))
   }
 
+  const providerOptions = Object.values(LLM_PROVIDERS)
+    .map(p => `<option value="${p.id}">${p.label[lang] || p.label.zh}</option>`)
+    .join('')
+
   const root = doc.createElement('div')
   root.className = 'h84-minidsh'
   root.innerHTML = `
     <div class="h84-tabs">
-      <button type="button" class="h84-tab is-active" data-tab="remote">宿主遥控 (零配置)</button>
-      <button type="button" class="h84-tab" data-tab="sidecar">旁路副脑 (配 Key)</button>
+      <button type="button" class="h84-tab is-active" data-tab="remote">${tr('tabRemote')}</button>
+      <button type="button" class="h84-tab" data-tab="sidecar">${tr('tabSidecar')}</button>
     </div>
     <div class="h84-pane" data-pane="remote">
-      <div class="h84-remote-status" data-status-bar>状态：IDLE</div>
+      <div class="h84-remote-status" data-status-bar>${tr('statusPrefix')}IDLE</div>
       <div class="h84-session-list" data-sessions></div>
       <div class="h84-terminal-bar">
-        <input type="text" class="h84-input" data-remote-input placeholder="输入指令填入或发往外部 DSH…">
-        <button type="button" class="h84-btn" data-act="fill">填入</button>
-        <button type="button" class="h84-btn" data-act="send">发送</button>
+        <input type="text" class="h84-input" data-remote-input placeholder="${tr('remotePlaceholder')}">
+        <button type="button" class="h84-btn" data-act="fill">${tr('fill')}</button>
+        <button type="button" class="h84-btn" data-act="send">${tr('send')}</button>
       </div>
     </div>
     <div class="h84-pane" data-pane="sidecar" hidden>
       <div class="h84-app-bar">
-        <button type="button" class="h84-btn" data-quick="polish">润色草稿</button>
-        <button type="button" class="h84-btn" data-quick="critique">挑刺回复</button>
-        <button type="button" class="h84-btn" data-quick="translate">翻译</button>
-        <button type="button" class="h84-btn" data-quick="summary">总结</button>
-        <button type="button" class="h84-btn" data-act="toggle-cfg">⚙ API</button>
+        <button type="button" class="h84-btn" data-quick="polish">${tr('polish')}</button>
+        <button type="button" class="h84-btn" data-quick="critique">${tr('critique')}</button>
+        <button type="button" class="h84-btn" data-quick="translate">${tr('translate')}</button>
+        <button type="button" class="h84-btn" data-quick="summary">${tr('summary')}</button>
+        <button type="button" class="h84-btn" data-act="toggle-cfg">${tr('cfgBtn')}</button>
       </div>
       <div class="h84-sidecar-cfg" data-cfg hidden>
-        <label>Base URL<input type="text" data-field="baseUrl"></label>
-        <label>API Key<input type="password" data-field="apiKey" placeholder="sk-..."></label>
-        <label>Model<input type="text" data-field="model"></label>
-        <label>Proxy (可选)<input type="text" data-field="proxyUrl" placeholder="留空直连，CORS 失败自动试 /hello84/proxy"></label>
-        <button type="button" class="h84-btn" data-act="save-cfg">保存配置</button>
+        <label>${tr('providerLabel')}<select data-field="provider">${providerOptions}</select></label>
+        <label>${tr('protocolLabel')}<select data-field="protocol">
+          <option value="openai">${tr('protoOpenai')}</option>
+          <option value="anthropic">${tr('protoAnthropic')}</option>
+        </select></label>
+        <label>${tr('baseUrlLabel')}<input type="text" data-field="baseUrl"></label>
+        <label>${tr('apiKeyLabel')}<input type="password" data-field="apiKey" placeholder="sk-..."></label>
+        <label>${tr('modelLabel')}<input type="text" data-field="model"></label>
+        <label>${tr('proxyLabel')}<input type="text" data-field="proxyUrl" placeholder="${tr('proxyPlaceholder')}"></label>
+        <button type="button" class="h84-btn" data-act="save-cfg">${tr('saveCfg')}</button>
       </div>
       <div class="h84-sidecar-log" data-log>
-        <div class="h84-msg h84-msg-sys">READY. 配 Key 后可独立旁路问答，并可自动调用 Note Pad / Alarm / 外部草稿。</div>
+        <div class="h84-msg h84-msg-sys">${tr('readyMsg')}</div>
       </div>
       <div class="h84-terminal-bar">
-        <input type="text" class="h84-input" data-sidecar-input placeholder="问副脑，不污染主会话…">
-        <button type="button" class="h84-btn" data-act="ask">问</button>
-        <button type="button" class="h84-btn" data-act="clear-log">清</button>
+        <input type="text" class="h84-input" data-sidecar-input placeholder="${tr('sidecarPlaceholder')}">
+        <button type="button" class="h84-btn" data-act="ask">${tr('ask')}</button>
+        <button type="button" class="h84-btn" data-act="clear-log">${tr('clear')}</button>
       </div>
     </div>
   `
@@ -323,25 +257,35 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   const sessionsEl = root.querySelector('[data-sessions]')
   const remoteInput = root.querySelector('[data-remote-input]')
   const cfgBox = root.querySelector('[data-cfg]')
+  const providerSel = cfgBox.querySelector('[data-field="provider"]')
   const logEl = root.querySelector('[data-log]')
   const sidecarInput = root.querySelector('[data-sidecar-input]')
   const askBtn = root.querySelector('[data-act="ask"]')
 
   function fillConfigInputs() {
-    for (const key of ['baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-      cfgBox.querySelector(`[data-field="${key}"]`).value = savedConfig[key] || ''
+    for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
+      const el = cfgBox.querySelector(`[data-field="${key}"]`)
+      if (el) el.value = savedConfig[key] || ''
     }
   }
   fillConfigInputs()
 
+  providerSel?.addEventListener('change', () => {
+    const preset = LLM_PROVIDERS[providerSel.value]
+    if (!preset) return
+    cfgBox.querySelector('[data-field="protocol"]').value = preset.protocol
+    cfgBox.querySelector('[data-field="baseUrl"]').value = preset.baseUrl
+    cfgBox.querySelector('[data-field="model"]').value = preset.defaultModel
+  })
+
   function renderRemote() {
     const snap = bridge.getSnapshot()
-    statusBar.textContent = `[${snap.workspaceName || 'DSH'}] ${snap.sessionTitle || '主界面'} · ${snap.status.toUpperCase()}`
+    statusBar.textContent = `[${snap.workspaceName || 'DSH'}] ${snap.sessionTitle || (en ? 'Home' : '主界面')} · ${snap.status.toUpperCase()}`
     sessionsEl.replaceChildren()
     if (!snap.sessions.length) {
       const empty = doc.createElement('div')
       empty.className = 'h84-empty'
-      empty.textContent = '暂无同步会话（打开 DSH 工作区后自动同步）'
+      empty.textContent = tr('emptySessions')
       sessionsEl.append(empty)
       return
     }
@@ -360,9 +304,9 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     const bar = doc.createElement('div')
     bar.className = 'h84-msg-acts'
     bar.innerHTML = `
-      <button type="button" class="h84-btn-sm" data-mact="copy">复制</button>
-      <button type="button" class="h84-btn-sm" data-mact="fill">填入主框</button>
-      <button type="button" class="h84-btn-sm" data-mact="note">存便签</button>
+      <button type="button" class="h84-btn-sm" data-mact="copy">${tr('copy')}</button>
+      <button type="button" class="h84-btn-sm" data-mact="fill">${tr('fillMain')}</button>
+      <button type="button" class="h84-btn-sm" data-mact="note">${tr('saveNote')}</button>
     `
     bar.addEventListener('click', async e => {
       const b = e.target.closest('[data-mact]')
@@ -374,16 +318,16 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
       if (act === 'copy') {
         try {
           await win.navigator.clipboard.writeText(txt)
-          notify?.('已复制副脑回复')
+          notify?.(tr('copied'))
         } catch {
-          notify?.('剪贴板不可用')
+          notify?.(tr('noClip'))
         }
       } else if (act === 'fill') {
         const ok = bridge.fillHostDraft(txt, { replace: false })
-        notify?.(ok ? '已填入外部输入框' : '未找到外部输入框')
+        notify?.(ok ? tr('filled') : tr('noInput'))
       } else if (act === 'note') {
         const idx = noteStore.appendNote('Sidecar', txt)
-        notify?.(`已存入便签第 ${idx + 1} 页`)
+        notify?.(en ? `Saved to Note Pad P${idx + 1}` : `已存入便签第 ${idx + 1} 页`)
       }
     })
     item.append(bar)
@@ -414,24 +358,24 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   const toolHandlers = {
     write_note({ title, content }) {
       const idx = noteStore.appendNote(title || 'Mini DSH', content || '')
-      notify?.(`副脑已写入便签第 ${idx + 1} 页`)
+      notify?.(en ? `Sidecar wrote Note Pad P${idx + 1}` : `副脑已写入便签第 ${idx + 1} 页`)
       return { ok: true, page: idx + 1 }
     },
     set_alarm({ minutes, label }) {
-      alarmStore.start(minutes || 5, label || '副脑提醒')
-      notify?.(`副脑已设定 ${minutes} 分钟闹钟`)
+      alarmStore.start(minutes || 5, label || (en ? 'Sidecar Timer' : '副脑提醒'))
+      notify?.(en ? `Sidecar started ${minutes}m timer` : `副脑已设定 ${minutes} 分钟闹钟`)
       return { ok: true, minutes }
     },
     fill_host_draft({ text, replace }) {
       const ok = bridge.fillHostDraft(text || '', { replace: Boolean(replace) })
-      notify?.(ok ? '副脑已回填外部草稿' : '未找到外部输入框')
+      notify?.(ok ? tr('filled') : tr('noInput'))
       return { ok }
     },
   }
 
   function setBusyState(next) {
     busy = next
-    askBtn.textContent = busy ? '停' : '问'
+    askBtn.textContent = busy ? tr('stop') : tr('ask')
     askBtn.dataset.act = busy ? 'stop' : 'ask'
   }
 
@@ -451,9 +395,10 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
         config: savedConfig,
         messages: sidecarMessages.slice(-10),
         toolHandlers,
-        fetchImpl: win.fetch?.bind(win) || globalThis.fetch,
+        fetchImpl: fetchImpl || win.fetch?.bind(win) || globalThis.fetch,
         stream: true,
         signal: abortCtrl.signal,
+        lang,
         onDelta(_chunk, full) {
           streamed = true
           streamSlot.body.textContent = full
@@ -480,7 +425,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
             saveHistory()
           }
         }
-        appendLog('sys', '已中止当前副脑请求。')
+        appendLog('sys', tr('aborted'))
       } else {
         streamSlot.item.remove()
         appendLog('error', String(err?.message || err))
@@ -492,6 +437,11 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
   }
 
   const unsub = bridge.subscribe(renderRemote)
+  const unsubPrefs = prefs.subscribe((key, val) => {
+    if (key === CONFIG_KEY && val && typeof val === 'object') {
+      syncSidecarForm(cfgBox, 'data-field', savedConfig, val)
+    }
+  })
   renderRemote()
 
   root.addEventListener('click', e => {
@@ -507,7 +457,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     if (openRow) {
       sound.click(win)
       bridge.openSession(openRow.dataset.openSession)
-      notify?.('已切换外部 DSH 会话')
+      notify?.(tr('switchedHost'))
       return
     }
     const quick = e.target.closest('[data-quick]')
@@ -517,18 +467,18 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
       const draft = bridge.getHostDraft().trim()
       const last = bridge.getLatestAssistantMessage().trim()
       if (kind === 'polish') {
-        if (!draft) return notify?.('外部输入框暂无草稿')
-        askSidecar(`请帮我润色以下准备发给 AI 的草稿，使其更清晰具体：\n\n${draft}`)
+        if (!draft) return notify?.(tr('noDraft'))
+        askSidecar(en ? `Polish this draft prompt to be clearer and more specific:\n\n${draft}` : `请帮我润色以下准备发给 AI 的草稿，使其更清晰具体：\n\n${draft}`)
       } else if (kind === 'critique') {
-        if (!last) return notify?.('当前会话暂无助手回复可挑刺')
-        askSidecar(`请审查以下回复，指出漏洞、遗漏或潜在风险：\n\n${last.slice(0, 3000)}`)
+        if (!last) return notify?.(tr('noLast'))
+        askSidecar(en ? `Review this reply and point out gaps, bugs, or edge cases:\n\n${last.slice(0, 3000)}` : `请审查以下回复，指出漏洞、遗漏或潜在风险：\n\n${last.slice(0, 3000)}`)
       } else if (kind === 'translate') {
         const src = draft || last
-        if (!src) return notify?.('没有可翻译的草稿或回复')
-        askSidecar(`请将以下内容自然地翻译（中译英或英译中）：\n\n${src.slice(0, 3000)}`)
+        if (!src) return notify?.(tr('noTrans'))
+        askSidecar(en ? `Translate naturally (EN<->ZH):\n\n${src.slice(0, 3000)}` : `请将以下内容自然地翻译（中译英或英译中）：\n\n${src.slice(0, 3000)}`)
       } else if (kind === 'summary') {
-        if (!last) return notify?.('当前会话暂无助手回复可总结')
-        askSidecar(`请用 3-5 条要点总结以下内容：\n\n${last.slice(0, 3000)}`)
+        if (!last) return notify?.(tr('noSummary'))
+        askSidecar(en ? `Summarize the following in 3-5 bullet points:\n\n${last.slice(0, 3000)}` : `请用 3-5 条要点总结以下内容：\n\n${last.slice(0, 3000)}`)
       }
       return
     }
@@ -541,24 +491,28 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
       if (!val) return
       const ok = bridge.fillHostDraft(val, { replace: false })
       if (ok) remoteInput.value = ''
-      notify?.(ok ? '已填入外部输入框' : '未找到外部输入框')
+      notify?.(ok ? tr('filled') : tr('noInput'))
     } else if (act === 'send') {
       const val = remoteInput.value.trim()
       if (!val) return
       const ok = bridge.sendHostMessage(val)
       if (ok) remoteInput.value = ''
-      notify?.(ok ? '已发送至外部 DSH' : '发送失败（未找到输入框）')
+      notify?.(ok ? tr('sentHost') : tr('sendFail'))
     } else if (act === 'toggle-cfg') {
       showConfig = !showConfig
       cfgBox.hidden = !showConfig
+      if (showConfig) fillConfigInputs()
     } else if (act === 'save-cfg') {
-      for (const key of ['baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-        savedConfig[key] = cfgBox.querySelector(`[data-field="${key}"]`).value.trim()
+      const next = { ...savedConfig }
+      for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
+        const el = cfgBox.querySelector(`[data-field="${key}"]`)
+        if (el) next[key] = el.value.trim()
       }
-      prefs.set(CONFIG_KEY, savedConfig)
+      next.protocol = resolveProtocol(next)
+      prefs.set(CONFIG_KEY, next)
       showConfig = false
       cfgBox.hidden = true
-      notify?.('Sidecar API 配置已保存')
+      notify?.(tr('savedCfg'))
     } else if (act === 'ask') {
       const val = sidecarInput.value.trim()
       if (!val) return
@@ -571,7 +525,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
       sidecarMessages.length = 0
       prefs.remove(HISTORY_KEY)
       logEl.replaceChildren()
-      appendLog('sys', 'SESSION CLEARED.')
+      appendLog('sys', tr('cleared'))
     }
   })
 
@@ -608,6 +562,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, notify 
     destroy() {
       abortCtrl?.abort()
       unsub()
+      unsubPrefs()
     },
   }
 }

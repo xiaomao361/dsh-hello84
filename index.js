@@ -48,10 +48,28 @@ export function validateProxyTarget(rawUrl) {
   if (isPrivateOrLoopbackHost(parsed.hostname)) {
     return { ok: false, error: 'Private or loopback target is blocked' }
   }
-  if (!/\/chat\/completions\/?$/i.test(parsed.pathname)) {
-    return { ok: false, error: 'Only /chat/completions endpoints are allowed' }
+  if (!/(\/chat\/completions|\/messages)\/?$/i.test(parsed.pathname)) {
+    return { ok: false, error: 'Only /chat/completions or /messages endpoints are allowed' }
   }
   return { ok: true, url: parsed.toString() }
+}
+
+const ALLOWED_PROXY_HEADERS = new Set(['authorization', 'x-api-key', 'anthropic-version'])
+
+export function buildUpstreamProxyHeaders(body = {}) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (body.authorization) {
+    headers.Authorization = String(body.authorization)
+  }
+  if (body.headers && typeof body.headers === 'object') {
+    for (const [k, v] of Object.entries(body.headers)) {
+      const lower = String(k).toLowerCase()
+      if (ALLOWED_PROXY_HEADERS.has(lower) && v != null && String(v).trim()) {
+        headers[lower === 'authorization' ? 'Authorization' : lower] = String(v)
+      }
+    }
+  }
+  return headers
 }
 
 export function apply(ctx) {
@@ -76,10 +94,7 @@ export function apply(ctx) {
           try {
             upstream = await fetch(check.url, {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(body.authorization ? { Authorization: String(body.authorization) } : {}),
-              },
+              headers: buildUpstreamProxyHeaders(body),
               body: JSON.stringify(payload),
               signal: controller.signal,
             })

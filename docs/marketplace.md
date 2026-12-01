@@ -1,6 +1,8 @@
 # 插件目录资料
 
-**Hello '84（你好 84）** 是面向 DeepSeek Harness 的独立悬浮挂件插件（不绑定主题，Shadow DOM 样式隔离）。在窗口角落养一台活着的 1984 Macintosh，内置多态像素屏保、InnerLife 自主琢磨与思绪气泡、双模 Mini DSH 副脑、复古命令行终端、翻页便签、软盘导出（Markdown + 复古长图 PNG）、复古闹钟、MacPaint Lite 与扫雷。
+**Hello '84（你好 84）** 在 DeepSeek Harness 窗口角落放置一台 1984 Macintosh。它用像素表情显示宿主任务状态，展开后可用 Mini DSH 聊天、查看 InnerLife 思绪、记便签，或将已加载的会话导出为 Markdown 和 PNG。桌面还内置终端、闹钟、MacPaint Lite 与扫雷。
+
+0.4.0 新增支持中英文切换的控制面板，可选择屏幕模式、雨声、磁带声或 CRT 环境音。Mini DSH 和 InnerLife 支持 OpenAI Chat Completions 与 Anthropic Messages 接口，InnerLife 也可使用独立模型。右击小 Mac 可以摸摸它，闹钟提供 60 秒呼吸练习。
 
 | 项目 | 内容 |
 | --- | --- |

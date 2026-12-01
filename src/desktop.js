@@ -1,6 +1,7 @@
 import packageInfo from '../package.json' with { type: 'json' }
 import { getPrefs } from './prefs.js'
-import { sound } from './sound.js'
+import { sound, ambient } from './sound.js'
+import { getLang, normalizeLang, setLang, t } from './i18n.js'
 import { pixelIcon, helloBootSvg } from './icons.js'
 import { createNotePadStore, renderNotePad } from './apps/notepad.js'
 import { renderFloppyDisk } from './apps/floppy.js'
@@ -11,6 +12,7 @@ import { renderMinesweeper } from './apps/minesweeper.js'
 import { createInnerLifeEngine } from './innerlife.js'
 import { renderInnerLifeApp } from './apps/innerlife-app.js'
 import { renderTerminal } from './apps/terminal.js'
+import { renderSettingsApp } from './apps/settings-app.js'
 
 const SCREEN_MODES = [
   { id: 'classic', label: 'Classic 1-bit' },
@@ -28,7 +30,7 @@ const STATUS_META = {
   error: { icon: 'sadMac', label: '0F0064', face: 'error' },
 }
 
-const IDLE_SCENES = ['happy', 'toaster', 'stars', 'clock']
+const IDLE_SCENES = ['happy', 'coffee', 'toaster', 'nap', 'stars', 'clock']
 
 const APPS = [
   { id: 'mini-dsh', title: 'Mini DSH', icon: 'miniDsh', width: 372, height: 282 },
@@ -36,9 +38,10 @@ const APPS = [
   { id: 'terminal', title: 'Terminal', icon: 'terminal', width: 376, height: 266 },
   { id: 'notepad', title: 'Note Pad', icon: 'notepad', width: 312, height: 242 },
   { id: 'floppy', title: 'Floppy', icon: 'floppy', width: 360, height: 270 },
-  { id: 'alarm', title: 'Alarm', icon: 'alarm', width: 302, height: 234 },
+  { id: 'alarm', title: 'Alarm', icon: 'alarm', width: 302, height: 244 },
   { id: 'macpaint', title: 'MacPaint', icon: 'macpaint', width: 356, height: 260 },
   { id: 'minesweeper', title: 'Mines', icon: 'minesweeper', width: 252, height: 276 },
+  { id: 'settings', title: 'Control Panel', icon: 'gear', width: 356, height: 292 },
 ]
 
 export function mountHello84(win, bridge, cssText) {
@@ -62,6 +65,8 @@ export function mountHello84(win, bridge, cssText) {
 
   let screenMode = prefs.get('screenMode', 'classic')
   if (!SCREEN_MODES.some(m => m.id === screenMode)) screenMode = 'classic'
+  let lang = getLang(win)
+  const tr = (key, ...args) => t(lang, 'desktop', key, ...args)
   let soundOn = prefs.get('sound', false) === true
   let expanded = false
   let docked = prefs.get('docked', null)
@@ -69,6 +74,7 @@ export function mountHello84(win, bridge, cssText) {
   let zCounter = 10
   let idleSceneIndex = 0
   let activeBubbleShare = null
+  let petBubbleTimer = null
   const openWindows = new Map()
 
   const noteStore = createNotePadStore(win)
@@ -219,6 +225,7 @@ export function mountHello84(win, bridge, cssText) {
   const bubbleEl = miniWrap.querySelector('[data-bubble]')
   const bubbleTagEl = miniWrap.querySelector('[data-bubble-tag]')
   const bubbleTextEl = miniWrap.querySelector('[data-bubble-text]')
+  const bubbleActsEl = miniWrap.querySelector('.h84-bubble-acts')
   const mainLedEl = macWrap.querySelector('[data-main-led]')
   const hostPillEl = macWrap.querySelector('[data-host-pill]')
   const menuClockEl = macWrap.querySelector('[data-menu-clock]')
@@ -271,18 +278,21 @@ export function mountHello84(win, bridge, cssText) {
 
   function showThoughtBubble(candidate) {
     if (!candidate) return
+    win.clearTimeout(petBubbleTimer)
     activeBubbleShare = candidate
     bubbleTagEl.textContent = candidate.generationSource === 'model' ? ' InnerLife · AI' : ' InnerLife'
     bubbleTextEl.textContent = candidate.text
+    if (bubbleActsEl) bubbleActsEl.hidden = false
     positionBubble()
     bubbleEl.hidden = false
     sound.happy(win)
     if (expanded) {
-      notify(`InnerLife 新思绪：${candidate.text.slice(0, 32)}…`)
+      notify(`${tr('toastIlNew')}${candidate.text.slice(0, 32)}…`)
     }
   }
 
   function hideThoughtBubble() {
+    win.clearTimeout(petBubbleTimer)
     activeBubbleShare = null
     bubbleEl.hidden = true
   }
@@ -296,19 +306,22 @@ export function mountHello84(win, bridge, cssText) {
 
   bubbleEl.addEventListener('click', e => {
     const btn = e.target.closest('[data-bact]')
-    if (!btn || !activeBubbleShare) return
+    if (!btn) return
     e.stopPropagation()
     sound.click(win)
-    const share = activeBubbleShare
     const act = btn.dataset.bact
     if (act === 'dismiss') {
-      innerLife.dismiss(share.id)
+      if (activeBubbleShare) innerLife.dismiss(activeBubbleShare.id)
       hideThoughtBubble()
-    } else if (act === 'fill') {
+      return
+    }
+    if (!activeBubbleShare) return
+    const share = activeBubbleShare
+    if (act === 'fill') {
       const ok = bridge.fillHostDraft(share.text, { replace: false })
       if (ok) innerLife.markUsed(share.id)
       hideThoughtBubble()
-      notify(ok ? '已填入外部 DSH 输入框' : '未找到外部输入框')
+      notify(ok ? tr('toastFilled') : tr('toastNoInput'))
     } else if (act === 'note') {
       noteStore.appendNote('InnerLife', share.text)
       innerLife.markUsed(share.id)
@@ -318,7 +331,10 @@ export function mountHello84(win, bridge, cssText) {
     } else if (act === 'chat') {
       innerLife.markUsed(share.id)
       hideThoughtBubble()
-      openSidecarWithPrompt(`关于你刚才琢磨的这点：「${share.text}」——展开说说具体怎么改？`, { autoSend: true })
+      const prompt = lang === 'en'
+        ? `Regarding your thought: "${share.text}" — unpack how we should apply or adjust this.`
+        : `关于你刚才琢磨的这点：「${share.text}」——展开说说具体怎么改？`
+      openSidecarWithPrompt(prompt, { autoSend: true })
     }
   })
 
@@ -340,7 +356,92 @@ export function mountHello84(win, bridge, cssText) {
     soundOn = Boolean(next)
     prefs.set('sound', soundOn)
     soundHwBtn.replaceChildren(pixelIcon(doc, soundOn ? 'soundOn' : 'soundOff', 12))
-    soundHwBtn.title = soundOn ? '复古提示音：开' : '复古提示音：静音'
+    soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
+  }
+
+  function applyStaticLabels() {
+    miniMacEl.setAttribute('aria-label', tr('openLabel'))
+    const closeBubbleBtn = bubbleEl.querySelector('[data-bact="dismiss"]')
+    if (closeBubbleBtn) closeBubbleBtn.setAttribute('aria-label', tr('bubbleClose'))
+    const bFill = bubbleEl.querySelector('[data-bact="fill"]')
+    const bChat = bubbleEl.querySelector('[data-bact="chat"]')
+    const bNote = bubbleEl.querySelector('[data-bact="note"]')
+    if (bFill) bFill.textContent = tr('bubbleFill')
+    if (bChat) bChat.textContent = tr('bubbleChat')
+    if (bNote) bNote.textContent = tr('bubbleNote')
+    const modeBtn = macWrap.querySelector('[data-hw="mode"]')
+    const colBtn = macWrap.querySelector('[data-hw="collapse"]')
+    if (modeBtn) modeBtn.title = tr('modeTitle')
+    if (colBtn) colBtn.title = tr('collapseTitle')
+    soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
+  }
+
+  function applyLang(next, { persist = true } = {}) {
+    lang = normalizeLang(next)
+    if (persist) setLang(win, lang)
+    applyStaticLabels()
+    openWindows.get('settings')?.api?.setLanguage(lang)
+    notify(tr('toastLang'))
+  }
+
+  function applyAmbient(mode, { persist = true } = {}) {
+    const next = ['off', 'rain', 'tape', 'crt'].includes(mode) ? mode : 'off'
+    if (persist) prefs.set('ambientMode', next)
+    if (next === 'off') ambient.stop(win)
+    else ambient.start(win, next)
+  }
+
+  function resetPosition() {
+    prefs.remove('miniPos')
+    prefs.remove('macPos')
+    applyDocked(null)
+    miniWrap.style.left = ''
+    miniWrap.style.top = ''
+    miniWrap.style.right = '22px'
+    miniWrap.style.bottom = '26px'
+    macWrap.style.left = ''
+    macWrap.style.top = ''
+    macWrap.style.right = '22px'
+    macWrap.style.bottom = '22px'
+  }
+
+  function showChillMessage(tag, message) {
+    if (expanded) {
+      notify(message)
+      return
+    }
+    win.clearTimeout(petBubbleTimer)
+    activeBubbleShare = null
+    bubbleTagEl.textContent = tag
+    bubbleTextEl.textContent = message
+    if (bubbleActsEl) bubbleActsEl.hidden = true
+    positionBubble()
+    bubbleEl.hidden = false
+    petBubbleTimer = win.setTimeout(() => {
+      if (!activeBubbleShare) bubbleEl.hidden = true
+    }, 4200)
+  }
+
+  function petMac() {
+    sound.pet(win)
+    const lines = tr('petLines')
+    const pick = Array.isArray(lines) ? lines[Math.floor(Math.random() * lines.length)] : '☕ Take it slow.'
+    showChillMessage(" Hello '84 · Chill", pick)
+  }
+
+  async function triggerInnerLifeTick(reason) {
+    const msgs = bridge.getConversationMessages?.() || []
+    const draft = bridge.getHostDraft?.().trim()
+    if (!innerLife.getSnapshot().inboxCount) {
+      const tail = msgs.slice(-2).map(m => `${m.role === 'user' ? (lang === 'en' ? 'User' : '用户') : (lang === 'en' ? 'Assistant' : '助手')}: ${m.text.slice(0, 260)}`).join('\n')
+      if (tail) innerLife.pushInbox('afterthought', tail)
+      else if (draft) innerLife.pushInbox('draft', draft)
+    }
+    const res = await innerLife.tick({ manual: true, reason })
+    if (res?.outcome === 'no_material') showChillMessage(' InnerLife', res.message)
+    else if (res?.outcome === 'no_share') showChillMessage(' InnerLife', t(lang, 'innerlife', 'noShare'))
+    else if (res?.outcome === 'dedup') showChillMessage(' InnerLife', t(lang, 'innerlife', 'dupShare'))
+    return res
   }
 
   function applyDocked(side) {
@@ -357,7 +458,13 @@ export function mountHello84(win, bridge, cssText) {
 
     if (status === 'idle') {
       const scene = IDLE_SCENES[idleSceneIndex]
-      if (scene === 'toaster') {
+      if (scene === 'coffee') {
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'coffee', 22))
+        miniTextEl.textContent = 'COFFEE'
+      } else if (scene === 'nap') {
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'zzz', 22))
+        miniTextEl.textContent = 'ZZZ…'
+      } else if (scene === 'toaster') {
         miniGlyphEl.replaceChildren(pixelIcon(doc, 'toaster', 22))
         miniTextEl.textContent = 'TOAST'
       } else if (scene === 'stars') {
@@ -408,14 +515,14 @@ export function mountHello84(win, bridge, cssText) {
     miniBadgeEl.hidden = n === 0
   })
 
-  // Rotate idle screensaver every 9 seconds
+  // Rotate idle screensaver slowly every 14 seconds
   const sceneTimer = win.setInterval(() => {
     const snap = bridge.getSnapshot()
     if (snap.status === 'idle') {
       idleSceneIndex = (idleSceneIndex + 1) % IDLE_SCENES.length
       renderMiniScreen(snap)
     }
-  }, 9000)
+  }, 14000)
 
   // --- Boot Ritual ---
   let bootTimer = null
@@ -480,7 +587,7 @@ export function mountHello84(win, bridge, cssText) {
       alarmStore,
       innerLife,
       openSidecarWithPrompt,
-      desktopApi: { openApp, applyScreenMode, applySound },
+      desktopApi: { openApp, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
       getScreenMode: () => screenMode,
       notify,
     }
@@ -492,6 +599,7 @@ export function mountHello84(win, bridge, cssText) {
     else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
     else if (appId === 'macpaint') instance = renderMacPaint(doc, ctxArgs)
     else if (appId === 'minesweeper') instance = renderMinesweeper(doc, ctxArgs)
+    else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
 
     if (instance?.element) body.append(instance.element)
     winEl.append(bar, body)
@@ -579,23 +687,14 @@ export function mountHello84(win, bridge, cssText) {
       run: () => { applyScreenMode(m.id); notify(`屏幕模式：${m.label}`) },
     })),
     special: () => [
-      { label: 'InnerLife · 现在琢磨一下', run: () => { openApp('innerlife'); innerLife.tick({ manual: true, reason: 'menu' }) } },
-      { label: soundOn ? '✓ 复古提示音 (开)' : '复古提示音 (静音)', run: () => { applySound(!soundOn); notify(soundOn ? '已开启复古提示音' : '已静音') } },
-      { label: '贴边收起 (右侧)', run: () => { setExpanded(false); applyDocked('right') } },
-      { label: '贴边收起 (左侧)', run: () => { setExpanded(false); applyDocked('left') } },
-      { label: 'Reset Position', run: () => {
-        prefs.remove('miniPos')
-        prefs.remove('macPos')
-        applyDocked(null)
-        miniWrap.style.left = ''
-        miniWrap.style.top = ''
-        miniWrap.style.right = '22px'
-        miniWrap.style.bottom = '26px'
-        macWrap.style.left = ''
-        macWrap.style.top = ''
-        macWrap.style.right = '22px'
-        macWrap.style.bottom = '22px'
-      } },
+      { label: tr('menuThink'), run: () => { openApp('innerlife'); triggerInnerLifeTick('menu') } },
+      { label: tr('ctxSettings'), run: () => openApp('settings') },
+      { label: tr('ctxPet'), run: () => petMac() },
+      { label: soundOn ? tr('menuSoundOn') : tr('menuSoundOff'), run: () => { applySound(!soundOn); notify(soundOn ? tr('menuSoundSavedOn') : tr('menuSoundSavedOff')) } },
+      { label: tr('menuLangSwitch'), run: () => applyLang(lang === 'zh' ? 'en' : 'zh') },
+      { label: tr('menuDockRight'), run: () => { setExpanded(false); applyDocked('right') } },
+      { label: tr('menuDockLeft'), run: () => { setExpanded(false); applyDocked('left') } },
+      { label: tr('menuResetPos'), run: () => resetPosition() },
     ],
   }
 
@@ -709,20 +808,16 @@ export function mountHello84(win, bridge, cssText) {
     const ilSnap = innerLife.getSnapshot()
     const nextMode = SCREEN_MODES[(SCREEN_MODES.findIndex(m => m.id === screenMode) + 1) % SCREEN_MODES.length]
     const items = [
-      { label: '展开 Hello \'84 (Alt+8)', run: () => setExpanded(true) },
-      { label: `切换屏幕 -> ${nextMode.label}`, run: () => applyScreenMode(nextMode.id) },
-      { label: soundOn ? '✓ 复古提示音 (开)' : '复古提示音 (静音)', run: () => applySound(!soundOn) },
-      { label: 'InnerLife · 立即琢磨', run: () => innerLife.tick({ manual: true, reason: 'ctxmenu' }) },
-      { label: ilSnap.dnd ? '✓ 安静模式 (不弹气泡)' : '开启安静模式 (DND)', run: () => innerLife.setConfig({ dnd: !ilSnap.dnd }) },
-      { label: docked === 'right' ? '取消贴边' : '贴右侧边缘收起', run: () => applyDocked(docked === 'right' ? null : 'right') },
-      { label: '重置小 Mac 位置', run: () => {
-        prefs.remove('miniPos')
-        applyDocked(null)
-        miniWrap.style.left = ''
-        miniWrap.style.top = ''
-        miniWrap.style.right = '22px'
-        miniWrap.style.bottom = '26px'
-      } },
+      { label: tr('ctxExpand'), run: () => setExpanded(true) },
+      { label: tr('ctxPet'), run: () => petMac() },
+      { label: tr('ctxSettings'), run: () => { setExpanded(true); openApp('settings') } },
+      { label: `${tr('ctxModePrefix')}${nextMode.label}`, run: () => applyScreenMode(nextMode.id) },
+      { label: soundOn ? tr('menuSoundOn') : tr('menuSoundOff'), run: () => applySound(!soundOn) },
+      { label: tr('ctxThink'), run: () => triggerInnerLifeTick('ctxmenu') },
+      { label: ilSnap.dnd ? tr('ctxDndOn') : tr('ctxDndOff'), run: () => innerLife.setConfig({ dnd: !ilSnap.dnd }) },
+      { label: tr('ctxLangSwitch'), run: () => applyLang(lang === 'zh' ? 'en' : 'zh') },
+      { label: docked === 'right' ? tr('ctxUndock') : tr('ctxDockRight'), run: () => applyDocked(docked === 'right' ? null : 'right') },
+      { label: tr('ctxResetPos'), run: () => resetPosition() },
     ]
     ctxMenuEl.replaceChildren()
     for (const opt of items) {
@@ -886,13 +981,18 @@ export function mountHello84(win, bridge, cssText) {
     openApp,
     closeApp,
     applyScreenMode,
+    applyAmbient,
+    applyLang,
+    petMac,
     getScreenMode: () => screenMode,
     clampToViewport,
     destroy() {
+      ambient.stop(win)
       win.clearInterval(clockTimer)
       win.clearInterval(sceneTimer)
       win.clearTimeout(toastTimer)
       win.clearTimeout(bootTimer)
+      win.clearTimeout(petBubbleTimer)
       win.removeEventListener('resize', clampToViewport)
       win.removeEventListener('keydown', onGlobalKeyDown)
       doc.removeEventListener('pointerdown', onGlobalPointerDown)

@@ -180,11 +180,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
   letter-spacing: 0.04em;
 }
 
-.h84-mini-crt[data-scene="toaster"] .h84-mini-glyph {
-  animation: h84-float 1.8s ease-in-out infinite;
+.h84-mini-crt[data-scene="toaster"] .h84-mini-glyph,
+.h84-mini-crt[data-scene="coffee"] .h84-mini-glyph {
+  animation: h84-float 2.4s ease-in-out infinite;
 }
-.h84-mini-crt[data-scene="stars"] .h84-mini-glyph {
-  animation: h84-twinkle 1.4s steps(2, end) infinite;
+.h84-mini-crt[data-scene="stars"] .h84-mini-glyph,
+.h84-mini-crt[data-scene="nap"] .h84-mini-glyph {
+  animation: h84-twinkle 1.8s steps(2, end) infinite;
 }
 .h84-mini-crt[data-scene="thinking"] .h84-mini-glyph,
 .h84-mini-crt[data-scene="busy"] .h84-mini-glyph {
@@ -324,6 +326,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   gap: 4px;
   flex-wrap: wrap;
 }
+.h84-bubble-acts[hidden] { display: none; }
 
 .h84-mini-chin {
   margin-top: 7px;
@@ -831,10 +834,32 @@ button, input, textarea, select { font: inherit; color: inherit; }
   margin-bottom: 6px;
   display: grid;
   gap: 4px;
+  max-height: 156px;
+  overflow: auto;
 }
-.h84-sidecar-cfg[hidden] { display: none; }
-.h84-sidecar-cfg label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; }
-.h84-sidecar-cfg input { flex: 1; border: 1px solid var(--h84-fg); background: var(--h84-surface); padding: 2px 4px; font-size: 10px; }
+.h84-sidecar-cfg[hidden],
+.h84-sidecar-cfg [hidden] { display: none; }
+.h84-sidecar-cfg [data-il-fields] { display: grid; gap: 4px; }
+.h84-sidecar-cfg label:not(.h84-check) { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; }
+.h84-sidecar-cfg label.h84-check { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+.h84-sidecar-cfg input:not([type="checkbox"]),
+.h84-sidecar-cfg select {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--h84-fg);
+  background: var(--h84-surface);
+  padding: 2px 4px;
+  font-size: 10px;
+}
+
+/* --- Control Panel (Settings) --- */
+.h84-settings { display: flex; flex-direction: column; height: 100%; }
+.h84-set-pane { display: flex; flex-direction: column; gap: 7px; flex: 1; overflow: auto; }
+.h84-set-pane[hidden] { display: none; }
+.h84-set-group { display: flex; flex-direction: column; gap: 3px; }
+.h84-set-label { font-size: 10px; font-weight: 700; color: var(--h84-muted); }
+.h84-set-checks { display: flex; flex-direction: column; gap: 4px; }
+.h84-set-hint { font-size: 10px; color: var(--h84-muted); line-height: 1.35; }
 
 .h84-sidecar-log {
   flex: 1;

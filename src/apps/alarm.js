@@ -1,5 +1,6 @@
 import { getPrefs } from '../prefs.js'
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 
 export function formatDuration(seconds) {
   const s = Math.max(0, Math.floor(seconds))
@@ -174,29 +175,32 @@ export function createAlarmStore(win, bridge, onRing) {
 }
 
 export function renderAlarmClock(doc, { win, alarmStore, notify }) {
+  const lang = getLang(win)
+  const tr = (key, ...args) => t(lang, 'alarm', key, ...args)
   const root = doc.createElement('div')
   root.className = 'h84-alarm'
   root.innerHTML = `
     <div class="h84-alarm-face">
       <div class="h84-alarm-clock" data-wall>00:00:00</div>
       <div class="h84-alarm-countdown" data-cd>25:00</div>
-      <div class="h84-alarm-label" data-label>番茄钟 · 待机</div>
+      <div class="h84-alarm-label" data-label>番茄钟 · ${tr('standby')}</div>
     </div>
     <div class="h84-app-bar">
       <button type="button" class="h84-btn" data-preset="5">5m</button>
       <button type="button" class="h84-btn" data-preset="15">15m</button>
       <button type="button" class="h84-btn" data-preset="25">25m</button>
       <input type="number" class="h84-input-num" data-custom min="1" max="180" value="10" aria-label="自定义分钟">
-      <button type="button" class="h84-btn" data-act="start-custom">启动</button>
+      <button type="button" class="h84-btn" data-act="start-custom">${tr('startBtn')}</button>
     </div>
     <div class="h84-app-bar">
-      <button type="button" class="h84-btn" data-act="pause">暂停/继续</button>
-      <button type="button" class="h84-btn" data-act="reset">重置</button>
-      <button type="button" class="h84-btn" data-act="ding">试听叮一声</button>
+      <button type="button" class="h84-btn" data-act="pause">${tr('pauseBtn')}</button>
+      <button type="button" class="h84-btn" data-act="reset">${tr('resetBtn')}</button>
+      <button type="button" class="h84-btn" data-act="breathe">${tr('breatheBtn')}</button>
+      <button type="button" class="h84-btn" data-act="ding">${tr('dingBtn')}</button>
     </div>
     <div class="h84-alarm-watches">
-      <label class="h84-check"><input type="checkbox" data-watch="watchComplete"> 外部 DSH 任务跑完时叮我</label>
-      <label class="h84-check"><input type="checkbox" data-watch="watchAttention"> 卡审批 / 报错时弹窗提醒</label>
+      <label class="h84-check"><input type="checkbox" data-watch="watchComplete"> ${tr('watchComplete')}</label>
+      <label class="h84-check"><input type="checkbox" data-watch="watchAttention"> ${tr('watchAttention')}</label>
     </div>
   `
 
@@ -214,10 +218,53 @@ export function renderAlarmClock(doc, { win, alarmStore, notify }) {
   tickWall()
   const wallTimer = win.setInterval(tickWall, 1000)
 
+  let breatheTimer = null
+  let breatheLeft = 0
+
+  function stopBreathe() {
+    if (breatheTimer) {
+      win.clearInterval(breatheTimer)
+      breatheTimer = null
+    }
+    breatheLeft = 0
+  }
+
+  function startBreathe() {
+    if (breatheTimer) {
+      stopBreathe()
+      sync()
+      return
+    }
+    breatheLeft = 60
+    const renderBreathe = () => {
+      const elapsed = 60 - breatheLeft
+      const phase = elapsed % 12
+      let cue
+      if (phase < 4) cue = lang === 'en' ? `INHALE · ${4 - phase}s` : `吸气 · ${4 - phase}s`
+      else if (phase < 8) cue = lang === 'en' ? `HOLD · ${8 - phase}s` : `屏息 · ${8 - phase}s`
+      else cue = lang === 'en' ? `EXHALE · ${12 - phase}s` : `慢呼 · ${12 - phase}s`
+      cdEl.textContent = formatDuration(breatheLeft)
+      labelEl.textContent = `☕ ${cue}`
+    }
+    renderBreathe()
+    breatheTimer = win.setInterval(() => {
+      breatheLeft -= 1
+      if (breatheLeft <= 0) {
+        stopBreathe()
+        sound.pet(win)
+        notify?.(lang === 'en' ? 'Nice breather. Back whenever you are ready.' : '深呼吸完成，肩膀放松了吗？')
+        sync()
+        return
+      }
+      renderBreathe()
+    }, 1000)
+  }
+
   function sync() {
+    if (breatheTimer) return
     const snap = alarmStore.getSnapshot()
     cdEl.textContent = formatDuration(snap.remaining)
-    labelEl.textContent = `${snap.label} · ${snap.running ? (snap.paused ? '已暂停' : '计时中') : '待机'}`
+    labelEl.textContent = `${snap.label} · ${snap.running ? (snap.paused ? tr('paused') : tr('running')) : tr('standby')}`
     watchCompleteEl.checked = snap.watchComplete
     watchAttentionEl.checked = snap.watchAttention
   }
@@ -229,9 +276,10 @@ export function renderAlarmClock(doc, { win, alarmStore, notify }) {
     const preset = e.target.closest('[data-preset]')
     if (preset) {
       sound.click(win)
+      stopBreathe()
       const mins = Number(preset.dataset.preset)
-      alarmStore.start(mins, `${mins} 分钟专注`)
-      notify?.(`已启动 ${mins} 分钟倒计时`)
+      alarmStore.start(mins, lang === 'en' ? `${mins}m Focus` : `${mins} 分钟专注`)
+      notify?.(tr('startedToast', mins))
       return
     }
     const btn = e.target.closest('[data-act]')
@@ -239,16 +287,20 @@ export function renderAlarmClock(doc, { win, alarmStore, notify }) {
     const act = btn.dataset.act
     sound.click(win)
     if (act === 'start-custom') {
+      stopBreathe()
       const mins = Math.max(1, Number(customInput.value) || 10)
-      alarmStore.start(mins, `${mins} 分钟倒计时`)
-      notify?.(`已启动 ${mins} 分钟倒计时`)
+      alarmStore.start(mins, lang === 'en' ? `${mins}m Timer` : `${mins} 分钟倒计时`)
+      notify?.(tr('startedToast', mins))
     } else if (act === 'pause') {
       alarmStore.togglePause()
     } else if (act === 'reset') {
+      stopBreathe()
       alarmStore.reset()
+    } else if (act === 'breathe') {
+      startBreathe()
     } else if (act === 'ding') {
       sound.alarm(win, true)
-      notify?.('叮！复古提示音测试')
+      notify?.(tr('dingToast'))
     }
   })
 
@@ -261,6 +313,7 @@ export function renderAlarmClock(doc, { win, alarmStore, notify }) {
   return {
     element: root,
     destroy() {
+      stopBreathe()
       win.clearInterval(wallTimer)
       unsub()
     },

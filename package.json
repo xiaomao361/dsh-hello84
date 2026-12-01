@@ -1,7 +1,7 @@
 {
   "name": "dsh-hello84",
-  "version": "0.3.1",
-  "description": "Hello '84（你好 84）：在 DeepSeek Harness 角落养一台活着的 1984 Macintosh，支持零配置宿主状态联动、Mini DSH 副脑、翻页便签、软盘导出与复古小工具。",
+  "version": "0.4.0",
+  "description": "Hello '84（你好 84）是 DeepSeek Harness 的复古 Macintosh 挂件，内置宿主状态联动、控制面板、Mini DSH 多模型副脑、InnerLife 思绪、翻页便签和软盘导出。",
   "type": "module",
   "license": "MIT",
   "repository": {

@@ -1,4 +1,5 @@
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 import { formatConversationMarkdown } from './floppy.js'
 import { runSidecarTurn, DEFAULT_SIDECAR_CONFIG } from './mini-dsh.js'
 import { getPrefs } from '../prefs.js'
@@ -9,14 +10,16 @@ const MAX_TERM_HISTORY = 50
 
 const COMMANDS = [
   'help', 'status', 'ls', 'cd', 'open', 'draft', 'send', 'ask',
-  'think', 'note', 'cat', 'alarm', 'mode', 'sound', 'export', 'hello', 'clear',
+  'think', 'note', 'cat', 'alarm', 'mode', 'sound', 'ambient', 'lang', 'export', 'hello', 'clear',
 ]
 
 const SUB_COMPLETIONS = {
   ls: ['sessions', 'notes', 'thoughts', 'apps'],
-  open: ['mini-dsh', 'innerlife', 'terminal', 'notepad', 'floppy', 'alarm', 'macpaint', 'minesweeper'],
+  open: ['mini-dsh', 'innerlife', 'terminal', 'notepad', 'floppy', 'alarm', 'macpaint', 'minesweeper', 'settings'],
   mode: ['classic', 'green', 'amber'],
   sound: ['on', 'off'],
+  ambient: ['off', 'rain', 'tape', 'crt'],
+  lang: ['zh', 'en'],
   cat: ['note'],
 }
 
@@ -85,7 +88,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
     const cmd = (spaceIdx === -1 ? line : line.slice(0, spaceIdx)).toLowerCase()
     const arg = spaceIdx === -1 ? '' : line.slice(spaceIdx + 1).trim()
 
-    if (cmd === 'help' || cmd === '?') return { output: HELP_TEXT }
+    if (cmd === 'help' || cmd === '?') return { output: t(getLang(win), 'terminal', 'help') }
     if (cmd === 'clear' || cmd === 'cls') return { clear: true, output: '' }
     if (cmd === 'hello' || cmd === 'neofetch') return { output: MAC_ASCII }
 
@@ -130,7 +133,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
         return { output: list.map((item, i) => `[${i + 1}] (${item.source}) ${item.text}`).join('\n') }
       }
       if (target.startsWith('a')) {
-        return { output: 'mini-dsh  innerlife  terminal  notepad  floppy  alarm  macpaint  minesweeper' }
+        return { output: 'mini-dsh  innerlife  terminal  notepad  floppy  alarm  macpaint  minesweeper  settings' }
       }
       return { output: `未知列表类型: ${target}。试试 ls sessions / notes / thoughts / apps` }
     }
@@ -157,9 +160,10 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
         paint: 'macpaint',
         mines: 'minesweeper', mine: 'minesweeper',
         term: 'terminal',
+        prefs: 'settings', control: 'settings', config: 'settings',
       }
       const id = alias[arg.toLowerCase()] || arg.toLowerCase()
-      if (!id) return { output: '用法: open <mini-dsh|innerlife|notepad|floppy|alarm|macpaint|minesweeper>' }
+      if (!id) return { output: '用法: open <mini-dsh|innerlife|notepad|floppy|alarm|macpaint|minesweeper|settings>' }
       desktopApi?.openApp?.(id)
       return { output: `已打开应用: ${id}` }
     }
@@ -222,6 +226,20 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       return { output: `OK: 复古提示音已${arg === 'on' ? '开启' : '静音'}` }
     }
 
+    if (cmd === 'ambient') {
+      const m = arg.toLowerCase()
+      if (!['off', 'rain', 'tape', 'crt'].includes(m)) return { output: '用法: ambient <off|rain|tape|crt>' }
+      desktopApi?.applyAmbient?.(m)
+      return { output: `OK: 松弛背景音已切换为 ${m}` }
+    }
+
+    if (cmd === 'lang') {
+      const l = arg.toLowerCase()
+      if (l !== 'zh' && l !== 'en') return { output: '用法: lang <zh|en>' }
+      desktopApi?.applyLang?.(l)
+      return { output: l === 'en' ? 'OK: Language switched to English' : 'OK: 界面语言已切换为中文' }
+    }
+
     if (cmd === 'think' || cmd === 'il') {
       if (!innerLife) return { output: 'ERR: InnerLife 未初始化' }
       const msgs = bridge.getConversationMessages?.() || []
@@ -231,7 +249,9 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       }
       const res = await innerLife.tick({ manual: true, reason: 'terminal' })
       if (res?.outcome === 'shared') return { output: `[InnerLife] ${res.candidate.text}` }
+      if (res?.outcome === 'no_material') return { output: res.message || '桌面风平浪静，暂时没新素材。' }
       if (res?.outcome === 'no_share') return { output: '[NO_SHARE] 目前没有高价值打扰项。' }
+      if (res?.outcome === 'dedup') return { output: '[DEDUP] 这条思绪已经在待说列表里了。' }
       return { output: `InnerLife tick: ${res?.outcome || res?.skipped || 'done'}` }
     }
 

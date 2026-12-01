@@ -78,4 +78,89 @@ export const sound = {
       { freq: 1318.5, dur: 0.18, type: 'square', vol: 0.045, start: 0.28 },
     ], force)
   },
+  pet(win) {
+    // Soft warm pentatonic purr when petting the mini Mac
+    return playTone(win, [
+      { freq: 523.25, dur: 0.12, type: 'sine', vol: 0.032, start: 0 },
+      { freq: 659.25, dur: 0.16, type: 'sine', vol: 0.032, start: 0.09 },
+      { freq: 783.99, dur: 0.22, type: 'triangle', vol: 0.026, start: 0.19 },
+    ], true)
+  },
+}
+
+// Pure Web Audio Lo-Fi Ambient Sound Synthesizer (Rain / Tape / CRT Hum)
+const ambientSessions = new WeakMap()
+
+export const AMBIENT_MODES = ['off', 'rain', 'tape', 'crt']
+
+export const ambient = {
+  getMode(win) {
+    return ambientSessions.get(win)?.mode || 'off'
+  },
+  stop(win) {
+    const cur = ambientSessions.get(win)
+    if (!cur) return false
+    try { cur.source?.stop?.() } catch {}
+    try { cur.osc?.stop?.() } catch {}
+    try { if (cur.ctx && cur.ctx.state !== 'closed') Promise.resolve(cur.ctx.close()).catch(() => {}) } catch {}
+    ambientSessions.delete(win)
+    return true
+  },
+  start(win, mode = 'rain', volume = 0.045) {
+    this.stop(win)
+    if (!win || !mode || mode === 'off') return false
+    const AudioCtx = win.AudioContext || win.webkitAudioContext
+    if (!AudioCtx) return false
+    try {
+      const ctx = new AudioCtx()
+      if (ctx.state === 'suspended') Promise.resolve(ctx.resume()).catch(() => {})
+      const master = ctx.createGain()
+      const vol = Math.max(0.005, Math.min(0.15, Number(volume) || 0.045))
+      master.gain.setValueAtTime(vol, ctx.currentTime)
+      master.connect(ctx.destination)
+
+      if (mode === 'crt') {
+        const osc = ctx.createOscillator()
+        const filter = ctx.createBiquadFilter()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(118, ctx.currentTime)
+        filter.type = 'lowpass'
+        filter.frequency.setValueAtTime(220, ctx.currentTime)
+        osc.connect(filter)
+        filter.connect(master)
+        osc.start()
+        ambientSessions.set(win, { mode, ctx, osc, master })
+        return true
+      }
+
+      // Soft pink-ish filtered noise buffer (2s loop) for Rain / Lo-Fi Tape hiss
+      const length = Math.max(1, Math.floor((ctx.sampleRate || 44100) * 2))
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate || 44100)
+      const data = buffer.getChannelData(0)
+      let b0 = 0, b1 = 0, b2 = 0
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1
+        b0 = 0.997 * b0 + white * 0.029
+        b1 = 0.985 * b1 + white * 0.032
+        b2 = 0.950 * b2 + white * 0.048
+        data[i] = (b0 + b1 + b2 + white * 0.05) * 0.45
+      }
+      const source = ctx.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+
+      const filter = ctx.createBiquadFilter()
+      filter.type = mode === 'rain' ? 'bandpass' : 'lowpass'
+      filter.frequency.setValueAtTime(mode === 'rain' ? 780 : 1400, ctx.currentTime)
+      if (mode === 'rain') filter.Q.setValueAtTime(0.65, ctx.currentTime)
+
+      source.connect(filter)
+      filter.connect(master)
+      source.start()
+      ambientSessions.set(win, { mode, ctx, source, master })
+      return true
+    } catch {
+      return false
+    }
+  },
 }

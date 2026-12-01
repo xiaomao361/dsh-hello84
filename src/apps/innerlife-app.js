@@ -1,25 +1,52 @@
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
+import { LLM_PROVIDERS } from '../llm-client.js'
 
 export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, openSidecarWithPrompt, notify }) {
+  const lang = getLang(win)
+  const tr = (key, ...args) => t(lang, 'innerlife', key, ...args)
+  const mtr = (key, ...args) => t(lang, 'miniDsh', key, ...args)
+
+  const providerOptions = Object.values(LLM_PROVIDERS)
+    .map(p => `<option value="${p.id}">${p.label[lang] || p.label.zh}</option>`)
+    .join('')
+
   const root = doc.createElement('div')
   root.className = 'h84-innerlife'
   root.innerHTML = `
     <div class="h84-il-head">
-      <div class="h84-il-status" data-status>InnerLife · 待机</div>
+      <div class="h84-il-status" data-status>InnerLife</div>
       <div class="h84-app-bar">
-        <label class="h84-check"><input type="checkbox" data-enabled> 自动琢磨</label>
-        <label class="h84-check" title="安静模式：思绪照常入池，但不主动弹气泡"><input type="checkbox" data-dnd> 安静</label>
+        <label class="h84-check"><input type="checkbox" data-enabled> ${tr('autoThink')}</label>
+        <label class="h84-check" title="${tr('dndTitle')}"><input type="checkbox" data-dnd> ${tr('dnd')}</label>
         <select class="h84-select" data-persona aria-label="小 Mac 性格">
-          <option value="sharp">犀利搭档</option>
-          <option value="calm">冷静观察</option>
-          <option value="playful">84 极客</option>
+          <option value="chill">${tr('personaChill')}</option>
+          <option value="sharp">${tr('personaSharp')}</option>
+          <option value="calm">${tr('personaCalm')}</option>
+          <option value="playful">${tr('personaPlayful')}</option>
         </select>
-        <button type="button" class="h84-btn" data-act="tick">现在琢磨一下</button>
+        <button type="button" class="h84-btn" data-act="tick">${tr('tickNow')}</button>
+        <button type="button" class="h84-btn" data-act="toggle-cfg">${tr('cfgBtn')}</button>
+      </div>
+    </div>
+    <div class="h84-sidecar-cfg" data-il-cfg hidden>
+      <label class="h84-check"><input type="checkbox" data-il-follow> ${tr('followSidecar')}</label>
+      <div data-il-fields>
+        <label>${mtr('providerLabel')}<select data-il-field="provider">${providerOptions}</select></label>
+        <label>${mtr('protocolLabel')}<select data-il-field="protocol">
+          <option value="openai">${mtr('protoOpenai')}</option>
+          <option value="anthropic">${mtr('protoAnthropic')}</option>
+        </select></label>
+        <label>${mtr('baseUrlLabel')}<input type="text" data-il-field="baseUrl"></label>
+        <label>${mtr('apiKeyLabel')}<input type="password" data-il-field="apiKey" placeholder="sk-..."></label>
+        <label>${mtr('modelLabel')}<input type="text" data-il-field="model"></label>
+        <label>${mtr('proxyLabel')}<input type="text" data-il-field="proxyUrl" placeholder="${mtr('proxyPlaceholder')}"></label>
+        <button type="button" class="h84-btn" data-act="save-cfg">${tr('saveModel')}</button>
       </div>
     </div>
     <div class="h84-tabs">
-      <button type="button" class="h84-tab is-active" data-tab="pending">待说思绪 (<span data-pcount>0</span>)</button>
-      <button type="button" class="h84-tab" data-tab="log">琢磨日志</button>
+      <button type="button" class="h84-tab is-active" data-tab="pending">${tr('tabPending')} (<span data-pcount>0</span>)</button>
+      <button type="button" class="h84-tab" data-tab="log">${tr('tabLog')}</button>
     </div>
     <div class="h84-il-list" data-pane="pending"></div>
     <div class="h84-il-list" data-pane="log" hidden></div>
@@ -30,30 +57,55 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
   const dndEl = root.querySelector('[data-dnd]')
   const personaEl = root.querySelector('[data-persona]')
   const tickBtn = root.querySelector('[data-act="tick"]')
+  const cfgBox = root.querySelector('[data-il-cfg]')
+  const followEl = root.querySelector('[data-il-follow]')
+  const fieldsBox = root.querySelector('[data-il-fields]')
+  const providerSel = root.querySelector('[data-il-field="provider"]')
   const pcountEl = root.querySelector('[data-pcount]')
   const pendingPane = root.querySelector('[data-pane="pending"]')
   const logPane = root.querySelector('[data-pane="log"]')
 
   let activeTab = 'pending'
+  let showCfg = false
+
+  function syncConfigFields(snap) {
+    followEl.checked = snap.followSidecar
+    fieldsBox.hidden = snap.followSidecar
+    const mc = snap.modelConfig || {}
+    for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
+      const el = cfgBox.querySelector(`[data-il-field="${key}"]`)
+      if (el) el.value = mc[key] || ''
+    }
+  }
 
   function render() {
     const snap = innerLife.getSnapshot()
-    statusEl.textContent = snap.busy
-      ? 'InnerLife · 正在琢磨中…'
-      : `InnerLife · ${snap.hasApiKey ? `模型 ${snap.modelName}` : '零配置启发'} · 池 ${snap.pending.length}/8 · 待消化 ${snap.inboxCount}`
+    if (snap.busy) {
+      statusEl.textContent = tr('busyText')
+    } else {
+      const protoTag = snap.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI'
+      const modeDesc = snap.hasApiKey
+        ? `${snap.modelName} (${protoTag})`
+        : (lang === 'en' ? 'Zero-Key' : '零配置启发')
+      statusEl.textContent = lang === 'en'
+        ? `InnerLife · ${modeDesc} · Pool ${snap.pending.length}/8 · Inbox ${snap.inboxCount}`
+        : `InnerLife · ${modeDesc} · 池 ${snap.pending.length}/8 · 待消化 ${snap.inboxCount}`
+    }
     enabledEl.checked = snap.enabled
     dndEl.checked = snap.dnd
     personaEl.value = snap.persona
     tickBtn.disabled = snap.busy
     pcountEl.textContent = String(snap.pending.length)
 
+    if (!showCfg) {
+      syncConfigFields(snap)
+    }
+
     pendingPane.replaceChildren()
     if (!snap.pending.length) {
       const empty = doc.createElement('div')
       empty.className = 'h84-empty'
-      empty.textContent = snap.hasApiKey
-        ? '小 Mac 正在安静观察你在外部 DSH 的工作；有值得说的会自己冒气泡，或点上方「现在琢磨一下」。'
-        : '零配置模式运行中：外部任务结束/报错时会自动记录提示；去 Mini DSH 配上 API Key 会更主动。'
+      empty.textContent = snap.hasApiKey ? tr('emptyPendingKey') : tr('emptyPendingZero')
       pendingPane.append(empty)
     } else {
       for (const item of snap.pending) {
@@ -69,10 +121,10 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
         const acts = doc.createElement('div')
         acts.className = 'h84-il-acts'
         acts.innerHTML = `
-          <button type="button" class="h84-btn-sm" data-share-act="fill" data-id="${item.id}">填入主框</button>
-          <button type="button" class="h84-btn-sm" data-share-act="chat" data-id="${item.id}">副脑深聊</button>
-          <button type="button" class="h84-btn-sm" data-share-act="note" data-id="${item.id}">存便签</button>
-          <button type="button" class="h84-btn-sm" data-share-act="dismiss" data-id="${item.id}">忽略</button>
+          <button type="button" class="h84-btn-sm" data-share-act="fill" data-id="${item.id}">${tr('btnFill')}</button>
+          <button type="button" class="h84-btn-sm" data-share-act="chat" data-id="${item.id}">${tr('btnChat')}</button>
+          <button type="button" class="h84-btn-sm" data-share-act="note" data-id="${item.id}">${tr('btnNote')}</button>
+          <button type="button" class="h84-btn-sm" data-share-act="dismiss" data-id="${item.id}">${tr('btnDismiss')}</button>
         `
         card.append(meta, body, acts)
         pendingPane.append(card)
@@ -83,14 +135,14 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
     if (!snap.thoughts.length) {
       const empty = doc.createElement('div')
       empty.className = 'h84-empty'
-      empty.textContent = '暂无琢磨日志'
+      empty.textContent = tr('emptyLog')
       logPane.append(empty)
     } else {
-      for (const t of snap.thoughts) {
+      for (const tRow of snap.thoughts) {
         const row = doc.createElement('div')
         row.className = 'h84-il-log-row'
-        const time = new Date(t.at).toTimeString().slice(0, 5)
-        row.textContent = `${time} [${t.kind}] ${t.text}`
+        const time = new Date(tRow.at).toTimeString().slice(0, 5)
+        row.textContent = `${time} [${tRow.kind}] ${tRow.text}`
         logPane.append(row)
       }
     }
@@ -102,18 +154,33 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
   enabledEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ enabled: enabledEl.checked })
-    notify?.(enabledEl.checked ? 'InnerLife 自动琢磨已开启' : 'InnerLife 已暂停')
+    notify?.(enabledEl.checked ? tr('autoOn') : tr('autoOff'))
   })
 
   dndEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ dnd: dndEl.checked })
-    notify?.(dndEl.checked ? '已开启安静模式（只入池不弹气泡）' : '已恢复主动气泡提醒')
+    notify?.(dndEl.checked ? tr('dndOn') : tr('dndOff'))
   })
 
   personaEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ persona: personaEl.value })
+  })
+
+  followEl.addEventListener('change', () => {
+    sound.click(win)
+    const follow = followEl.checked
+    fieldsBox.hidden = follow
+    innerLife.setModelConfig({ followSidecar: follow })
+  })
+
+  providerSel?.addEventListener('change', () => {
+    const preset = LLM_PROVIDERS[providerSel.value]
+    if (!preset) return
+    cfgBox.querySelector('[data-il-field="protocol"]').value = preset.protocol
+    cfgBox.querySelector('[data-il-field="baseUrl"]').value = preset.baseUrl
+    cfgBox.querySelector('[data-il-field="model"]').value = preset.defaultModel
   })
 
   root.addEventListener('click', async e => {
@@ -126,40 +193,65 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       logPane.hidden = activeTab !== 'log'
       return
     }
-    const tick = e.target.closest('[data-act="tick"]')
-    if (tick) {
+    const act = e.target.closest('[data-act]')?.dataset.act
+    if (act === 'toggle-cfg') {
+      sound.click(win)
+      showCfg = !showCfg
+      cfgBox.hidden = !showCfg
+      if (showCfg) syncConfigFields(innerLife.getSnapshot())
+      return
+    }
+    if (act === 'save-cfg') {
+      sound.click(win)
+      const patch = { followSidecar: false }
+      for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
+        const el = cfgBox.querySelector(`[data-il-field="${key}"]`)
+        if (el) patch[key] = el.value.trim()
+      }
+      innerLife.setModelConfig(patch)
+      showCfg = false
+      cfgBox.hidden = true
+      notify?.(tr('savedModel'))
+      return
+    }
+    if (act === 'tick') {
       sound.click(win)
       const msgs = bridge.getConversationMessages?.() || []
       const draft = bridge.getHostDraft?.().trim()
       if (!innerLife.getSnapshot().inboxCount) {
-        const tail = msgs.slice(-2).map(m => `${m.role === 'user' ? '用户' : '助手'}: ${m.text.slice(0, 260)}`).join('\n')
+        const tail = msgs.slice(-2).map(m => `${m.role === 'user' ? (lang === 'en' ? 'User' : '用户') : (lang === 'en' ? 'Assistant' : '助手')}: ${m.text.slice(0, 260)}`).join('\n')
         if (tail) innerLife.pushInbox('afterthought', tail)
         else if (draft) innerLife.pushInbox('draft', draft)
       }
       const res = await innerLife.tick({ manual: true, reason: 'manual' })
-      if (res?.outcome === 'no_share') notify?.('小 Mac 琢磨了一圈：目前没啥需要打扰你的')
-      else if (res?.outcome === 'shared') notify?.('小 Mac 有新想法了！')
+      if (res?.outcome === 'no_material') notify?.(res.message)
+      else if (res?.outcome === 'no_share') notify?.(tr('noShare'))
+      else if (res?.outcome === 'dedup') notify?.(tr('dupShare'))
+      else if (res?.outcome === 'shared') notify?.(tr('newShare'))
       return
     }
     const actBtn = e.target.closest('[data-share-act]')
     if (!actBtn) return
     sound.click(win)
     const id = actBtn.dataset.id
-    const act = actBtn.dataset.shareAct
+    const shareAct = actBtn.dataset.shareAct
     const item = innerLife.getSnapshot().pending.find(p => p.id === id)
     if (!item) return
-    if (act === 'fill') {
+    if (shareAct === 'fill') {
       const ok = bridge.fillHostDraft(item.text, { replace: false })
       if (ok) innerLife.markUsed(id)
-      notify?.(ok ? '已填入外部 DSH 输入框' : '未找到外部输入框')
-    } else if (act === 'chat') {
+      notify?.(ok ? tr('filled') : tr('noInput'))
+    } else if (shareAct === 'chat') {
       innerLife.markUsed(id)
-      openSidecarWithPrompt?.(`关于你刚才琢磨的这点：「${item.text}」——展开说说具体怎么改？`, { autoSend: true })
-    } else if (act === 'note') {
+      const prompt = lang === 'en'
+        ? `Regarding your thought: "${item.text}" — unpack how we should apply or adjust this.`
+        : `关于你刚才琢磨的这点：「${item.text}」——展开说说具体怎么改？`
+      openSidecarWithPrompt?.(prompt, { autoSend: true })
+    } else if (shareAct === 'note') {
       noteStore.appendNote('InnerLife', item.text)
       innerLife.markUsed(id)
-      notify?.('已存入 Note Pad')
-    } else if (act === 'dismiss') {
+      notify?.(tr('savedNote'))
+    } else if (shareAct === 'dismiss') {
       innerLife.dismiss(id)
     }
   })

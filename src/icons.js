@@ -125,6 +125,24 @@ const ICONS = {
     <path fill="currentColor" d="M1 2h14v12H1V2z"/>
     <path fill="var(--h84-surface, #fff)" d="M3 5h1v1H3zm1 1h1v1H4zm1 1h1v1H5zm-1 1h1v1H4zm-1 1h1v1H3z"/>
     <rect x="7" y="9" width="5" height="1" fill="var(--h84-surface, #fff)"/>`,
+
+  // Control Panel / Settings pixel gear
+  gear: `
+    <path fill="currentColor" d="M7 1h2v2h1l1-1 2 2-1 1v1h2v2h-2v1l1 1-2 2-1-1h-1v2H7v-2H6l-1 1-2-2 1-1v-1H2V6h2V5L3 4l2-2 1 1h1V1zm0 5v4h2V6H7z"/>`,
+
+  // Steaming pixel coffee mug (Chill idle scene)
+  coffee: `
+    <rect x="5" y="1" width="1" height="2" fill="currentColor"/>
+    <rect x="8" y="2" width="1" height="2" fill="currentColor"/>
+    <rect x="10" y="1" width="1" height="2" fill="currentColor"/>
+    <path fill="currentColor" d="M3 5h9v2h2v4h-2v2H3V5zm1 1v6h7V6H4zm8 2v2h1V8h-1z"/>
+    <rect x="2" y="13" width="11" height="1" fill="currentColor"/>`,
+
+  // Sleeping / Napping Mac Zzz (Cozy night idle scene)
+  zzz: `
+    <path fill="currentColor" d="M2 8h5v1H4l3 3v1H2v-1h3L2 9V8z"/>
+    <path fill="currentColor" d="M8 4h4v1h-2l2 2v1H8V7h2L8 5V4z"/>
+    <path fill="currentColor" d="M12 1h3v1h-1l1 1v1h-3V3h1l-1-1V1z"/>`,
 }
 
 export function pixelIcon(doc, name, size = 16) {
