@@ -1,6 +1,7 @@
 import { getPrefs } from '../prefs.js'
 import { sound } from '../sound.js'
 import { getLang, t } from '../i18n.js'
+import { sanitizePaths } from '../host-bridge.js'
 import {
   DEFAULT_SIDECAR_CONFIG,
   LLM_PROVIDERS,
@@ -13,7 +14,8 @@ export { DEFAULT_SIDECAR_CONFIG, LLM_PROVIDERS, fetchWithProxyFallback }
 
 const CONFIG_KEY = 'minidsh.config.v1'
 const HISTORY_KEY = 'minidsh.history.v1'
-const MAX_HISTORY = 20
+const ATTACH_CTX_KEY = 'minidsh.attachCtx.v1'
+const MAX_HISTORY = 24
 
 // Both model editors share one saved config. Keep credentials and their
 // destination together when another window changes the connection.
@@ -27,6 +29,54 @@ export function syncSidecarForm(form, fieldAttribute, saved, incoming) {
     if (connectionChanged || saved[key] !== next[key]) el.value = next[key] || ''
   }
   Object.assign(saved, next)
+}
+
+export function parseCodeSegments(raw) {
+  const text = String(raw || '')
+  const segments = []
+  const re = /```([a-zA-Z0-9_+#.-]*)\n([\s\S]*?)```/g
+  let last = 0
+  let match
+  while ((match = re.exec(text)) !== null) {
+    if (match.index > last) {
+      segments.push({ type: 'text', content: text.slice(last, match.index) })
+    }
+    segments.push({
+      type: 'code',
+      lang: (match[1] || 'code').trim(),
+      content: match[2].replace(/\n$/, ''),
+    })
+    last = re.lastIndex
+  }
+  if (last < text.length) {
+    segments.push({ type: 'text', content: text.slice(last) })
+  }
+  if (!segments.length) segments.push({ type: 'text', content: text })
+  return segments
+}
+
+export function buildHostContextSnippet(bridge, limit = 4) {
+  const snap = bridge?.getSnapshot?.()
+  const msgs = bridge?.getConversationMessages?.() || []
+  if (!msgs.length) return ''
+  const tail = msgs.slice(-Math.max(1, Math.min(12, limit)))
+  const lines = tail.map(m => {
+    const role = m.role === 'user' ? 'USER' : 'ASSISTANT'
+    return `[${role}] ${sanitizePaths(m.text).slice(0, 600)}`
+  })
+  const header = snap?.sessionTitle ? `Host DSH Session: ${snap.sessionTitle} (${snap.status || 'idle'})\n` : ''
+  return `${header}${lines.join('\n\n')}`.slice(0, 3200)
+}
+
+function formatRelativeTime(ts, lang = 'zh') {
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return lang === 'en' ? 'now' : '刚刚'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h`
+  return `${Math.floor(hrs / 24)}d`
 }
 
 export const SIDECAR_TOOLS = [
@@ -72,6 +122,36 @@ export const SIDECAR_TOOLS = [
           replace: { type: 'boolean', description: 'Whether to replace existing draft' },
         },
         required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_host_chat',
+      description: 'Read the latest sanitized messages from the active host DSH conversation.',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: 'How many recent messages to read (1-12, default 6)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'save_scrapbook',
+      description: 'Save a reusable prompt, code snippet, or note into Scrapbook 84.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short title for the clip' },
+          body: { type: 'string', description: 'Clip content' },
+          kind: { type: 'string', enum: ['prompt', 'code', 'link', 'clip'], description: 'Category' },
+          pinned: { type: 'boolean', description: 'Pin clip to top' },
+        },
+        required: ['body'],
       },
     },
   },
@@ -181,7 +261,49 @@ const STATUS_GLYPH = {
   error: '✕',
 }
 
-export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchImpl, notify }) {
+function expandSlashCommand(raw, { win, bridge, lang }) {
+  const trimmed = String(raw || '').trim()
+  const en = lang === 'en'
+  const sel = String(win?.getSelection?.()?.toString?.() || '').trim()
+  const draft = bridge.getHostDraft().trim()
+  const last = bridge.getLatestAssistantMessage().trim()
+
+  if (trimmed === '/polish') {
+    const src = draft || sel
+    if (!src) return { prompt: '', errorKey: 'noDraft' }
+    return {
+      prompt: en ? `Polish this draft prompt to be clearer and more specific:\n\n${src}` : `请帮我润色以下准备发给 AI 的草稿，使其更清晰具体：\n\n${src}`,
+      label: en ? '[Polish Draft]' : '[润色草稿]',
+    }
+  }
+  if (trimmed === '/critique') {
+    const src = sel || last
+    if (!src) return { prompt: '', errorKey: 'noLast' }
+    return {
+      prompt: en ? `Review this reply and point out gaps, bugs, or edge cases:\n\n${src.slice(0, 3000)}` : `请审查以下回复，指出漏洞、遗漏或潜在风险：\n\n${src.slice(0, 3000)}`,
+      label: en ? '[Critique Reply]' : '[挑刺回复]',
+    }
+  }
+  if (trimmed === '/tr') {
+    const src = sel || draft || last
+    if (!src) return { prompt: '', errorKey: 'noTrans' }
+    return {
+      prompt: en ? `Translate naturally (EN<->ZH):\n\n${src.slice(0, 3000)}` : `请将以下内容自然地翻译（中译英或英译中）：\n\n${src.slice(0, 3000)}`,
+      label: en ? '[Translate]' : '[翻译]',
+    }
+  }
+  if (trimmed === '/tldr') {
+    const ctx = buildHostContextSnippet(bridge, 6) || last
+    if (!ctx) return { prompt: '', errorKey: 'noSummary' }
+    return {
+      prompt: en ? `Summarize the key conclusions & next actions in 3-5 bullet points:\n\n${ctx}` : `请用 3-5 条要点总结当前会话的核心结论与下一步：\n\n${ctx}`,
+      label: en ? '[Summary]' : '[总结]',
+    }
+  }
+  return { prompt: trimmed, label: '' }
+}
+
+export function renderMiniDsh(doc, { win, bridge, noteStore, scrapbookStore, alarmStore, desktopApi, fetchImpl, notify }) {
   const prefs = getPrefs(win)
   const lang = getLang(win)
   const tr = (key, ...args) => t(lang, 'miniDsh', key, ...args)
@@ -190,7 +312,11 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
   const savedConfig = { ...DEFAULT_SIDECAR_CONFIG, ...(prefs.get(CONFIG_KEY) || {}) }
   savedConfig.protocol = resolveProtocol(savedConfig)
   let activeTab = 'remote'
-  let showConfig = false
+  let sessionFilter = 'all' // 'all' | 'active' | 'waiting' | 'pinned'
+  let sessionQuery = ''
+  let peekExpanded = false
+  let showSbQuick = false
+  let attachHostCtx = prefs.get(ATTACH_CTX_KEY, false) === true
   let busy = false
   let abortCtrl = null
   const storedHistory = prefs.get(HISTORY_KEY)
@@ -202,10 +328,6 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     prefs.set(HISTORY_KEY, sidecarMessages.slice(-MAX_HISTORY))
   }
 
-  const providerOptions = Object.values(LLM_PROVIDERS)
-    .map(p => `<option value="${p.id}">${p.label[lang] || p.label.zh}</option>`)
-    .join('')
-
   const root = doc.createElement('div')
   root.className = 'h84-minidsh'
   root.innerHTML = `
@@ -215,38 +337,51 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     </div>
     <div class="h84-pane" data-pane="remote">
       <div class="h84-remote-status" data-status-bar>${tr('statusPrefix')}IDLE</div>
+      <div class="h84-remote-filters">
+        <div class="h84-filter-pills">
+          <button type="button" class="h84-btn-sm is-active" data-sfilter="all">${tr('filterAll')}</button>
+          <button type="button" class="h84-btn-sm" data-sfilter="active">${tr('filterActive')}</button>
+          <button type="button" class="h84-btn-sm" data-sfilter="waiting">${tr('filterWaiting')}</button>
+          <button type="button" class="h84-btn-sm" data-sfilter="pinned">${tr('filterPinned')}</button>
+        </div>
+        <input type="text" class="h84-input h84-filter-input" data-ssearch placeholder="${tr('searchSessionPh')}">
+      </div>
       <div class="h84-session-list" data-sessions></div>
+      <div class="h84-peek" data-peek>
+        <button type="button" class="h84-peek-toggle" data-act="toggle-peek">
+          <span data-peek-head>${tr('peekEmpty')}</span>
+          <span data-peek-arrow>▸</span>
+        </button>
+        <div class="h84-peek-body" data-peek-body hidden></div>
+      </div>
+      <div class="h84-sb-quick" data-sb-quick hidden></div>
       <div class="h84-terminal-bar">
+        <button type="button" class="h84-btn-sm" data-act="toggle-sb" title="${tr('sbQuickTitle')}">★</button>
         <input type="text" class="h84-input" data-remote-input placeholder="${tr('remotePlaceholder')}">
         <button type="button" class="h84-btn" data-act="fill">${tr('fill')}</button>
         <button type="button" class="h84-btn" data-act="send">${tr('send')}</button>
       </div>
     </div>
     <div class="h84-pane" data-pane="sidecar" hidden>
+      <div class="h84-sidecar-meta">
+        <button type="button" class="h84-model-badge" data-model-badge data-act="open-model-settings"></button>
+        <label class="h84-check h84-ctx-check" title="${tr('attachCtxTitle')}">
+          <input type="checkbox" data-ctx-toggle ${attachHostCtx ? 'checked' : ''}>
+          <span>${tr('attachCtx')}</span>
+        </label>
+      </div>
       <div class="h84-app-bar">
         <button type="button" class="h84-btn" data-quick="polish">${tr('polish')}</button>
         <button type="button" class="h84-btn" data-quick="critique">${tr('critique')}</button>
         <button type="button" class="h84-btn" data-quick="translate">${tr('translate')}</button>
         <button type="button" class="h84-btn" data-quick="summary">${tr('summary')}</button>
-        <button type="button" class="h84-btn" data-act="toggle-cfg">${tr('cfgBtn')}</button>
-      </div>
-      <div class="h84-sidecar-cfg" data-cfg hidden>
-        <label>${tr('providerLabel')}<select data-field="provider">${providerOptions}</select></label>
-        <label>${tr('protocolLabel')}<select data-field="protocol">
-          <option value="openai">${tr('protoOpenai')}</option>
-          <option value="anthropic">${tr('protoAnthropic')}</option>
-        </select></label>
-        <label>${tr('baseUrlLabel')}<input type="text" data-field="baseUrl"></label>
-        <label>${tr('apiKeyLabel')}<input type="password" data-field="apiKey" placeholder="sk-..."></label>
-        <label>${tr('modelLabel')}<input type="text" data-field="model"></label>
-        <label>${tr('proxyLabel')}<input type="text" data-field="proxyUrl" placeholder="${tr('proxyPlaceholder')}"></label>
-        <button type="button" class="h84-btn" data-act="save-cfg">${tr('saveCfg')}</button>
+        <button type="button" class="h84-btn" data-act="open-model-settings">${tr('cfgBtn')}</button>
       </div>
       <div class="h84-sidecar-log" data-log>
         <div class="h84-msg h84-msg-sys">${tr('readyMsg')}</div>
       </div>
       <div class="h84-terminal-bar">
-        <input type="text" class="h84-input" data-sidecar-input placeholder="${tr('sidecarPlaceholder')}">
+        <textarea class="h84-input h84-term-textarea" data-sidecar-input rows="1" placeholder="${tr('sidecarPlaceholder')}"></textarea>
         <button type="button" class="h84-btn" data-act="ask">${tr('ask')}</button>
         <button type="button" class="h84-btn" data-act="clear-log">${tr('clear')}</button>
       </div>
@@ -254,49 +389,173 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
   `
 
   const statusBar = root.querySelector('[data-status-bar]')
+  const searchIn = root.querySelector('[data-ssearch]')
   const sessionsEl = root.querySelector('[data-sessions]')
+  const peekHead = root.querySelector('[data-peek-head]')
+  const peekArrow = root.querySelector('[data-peek-arrow]')
+  const peekBody = root.querySelector('[data-peek-body]')
+  const sbQuickEl = root.querySelector('[data-sb-quick]')
   const remoteInput = root.querySelector('[data-remote-input]')
-  const cfgBox = root.querySelector('[data-cfg]')
-  const providerSel = cfgBox.querySelector('[data-field="provider"]')
+  const modelBadgeEl = root.querySelector('[data-model-badge]')
+  const ctxToggleEl = root.querySelector('[data-ctx-toggle]')
   const logEl = root.querySelector('[data-log]')
   const sidecarInput = root.querySelector('[data-sidecar-input]')
   const askBtn = root.querySelector('[data-act="ask"]')
 
-  function fillConfigInputs() {
-    for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-      const el = cfgBox.querySelector(`[data-field="${key}"]`)
-      if (el) el.value = savedConfig[key] || ''
+  function renderModelBadge() {
+    const hasKey = Boolean(savedConfig.apiKey?.trim())
+    const proto = resolveProtocol(savedConfig) === 'anthropic' ? 'ANT' : 'OAI'
+    modelBadgeEl.textContent = hasKey
+      ? `${savedConfig.model || 'deepseek-flash'} · ${proto}`
+      : `${tr('noKeyBadge')} · ${savedConfig.model || 'deepseek-flash'}`
+    modelBadgeEl.classList.toggle('is-nokey', !hasKey)
+  }
+  renderModelBadge()
+
+  function renderPeek() {
+    const msgs = bridge.getConversationMessages?.() || []
+    peekArrow.textContent = peekExpanded ? '▾' : '▸'
+    peekBody.hidden = !peekExpanded
+    if (!msgs.length) {
+      peekHead.textContent = tr('peekEmpty')
+      peekBody.replaceChildren()
+      return
+    }
+    const last = msgs.at(-1)
+    const previewOneLine = `${last.role === 'user' ? '▸' : '◆'} ${last.text.replace(/\s+/g, ' ').slice(0, 48)}`
+    peekHead.textContent = peekExpanded ? tr('peekLabel', msgs.length) : previewOneLine
+    if (!peekExpanded) return
+    peekBody.replaceChildren()
+    for (const m of msgs.slice(-3)) {
+      const row = doc.createElement('div')
+      row.className = 'h84-peek-row'
+      const tag = doc.createElement('span')
+      tag.className = 'h84-peek-role'
+      tag.textContent = m.role === 'user' ? 'USER' : 'AI'
+      const txt = doc.createElement('span')
+      txt.className = 'h84-peek-text'
+      txt.textContent = m.text.replace(/\s+/g, ' ').slice(0, 140)
+      row.append(tag, txt)
+      peekBody.append(row)
     }
   }
-  fillConfigInputs()
 
-  providerSel?.addEventListener('change', () => {
-    const preset = LLM_PROVIDERS[providerSel.value]
-    if (!preset) return
-    cfgBox.querySelector('[data-field="protocol"]').value = preset.protocol
-    cfgBox.querySelector('[data-field="baseUrl"]').value = preset.baseUrl
-    cfgBox.querySelector('[data-field="model"]').value = preset.defaultModel
-  })
+  function renderSbQuick() {
+    sbQuickEl.hidden = !showSbQuick
+    if (!showSbQuick) return
+    sbQuickEl.replaceChildren()
+    const items = (scrapbookStore?.getSnapshot?.().items || [])
+      .filter(i => i.pinned || i.kind === 'prompt')
+      .slice(0, 5)
+    if (!items.length) {
+      const empty = doc.createElement('div')
+      empty.className = 'h84-empty'
+      empty.textContent = tr('sbQuickEmpty')
+      sbQuickEl.append(empty)
+      return
+    }
+    for (const item of items) {
+      const btn = doc.createElement('button')
+      btn.type = 'button'
+      btn.className = 'h84-sb-quick-item'
+      btn.dataset.sbPick = item.id
+      btn.textContent = `${item.pinned ? '★ ' : ''}${item.title}`
+      btn.title = item.body.slice(0, 120)
+      sbQuickEl.append(btn)
+    }
+  }
 
   function renderRemote() {
     const snap = bridge.getSnapshot()
-    statusBar.textContent = `[${snap.workspaceName || 'DSH'}] ${snap.sessionTitle || (en ? 'Home' : '主界面')} · ${snap.status.toUpperCase()}`
+    const waitingCount = snap.sessions.filter(s => s.waiting).length
+    const metaTail = snap.sessions.length
+      ? ` · ${snap.sessions.length}${waitingCount ? ` (${waitingCount}!)` : ''}`
+      : ''
+    statusBar.textContent = `[${snap.workspaceName || 'DSH'}] ${snap.sessionTitle || (en ? 'Home' : '主界面')} · ${snap.status.toUpperCase()}${metaTail}`
+
+    const q = sessionQuery.trim().toLowerCase()
+    const filtered = snap.sessions.filter(s => {
+      if (sessionFilter === 'active' && !s.running) return false
+      if (sessionFilter === 'waiting' && !s.waiting) return false
+      if (sessionFilter === 'pinned' && !s.pinned) return false
+      if (q && !String(s.title || '').toLowerCase().includes(q)) return false
+      return true
+    })
+
     sessionsEl.replaceChildren()
     if (!snap.sessions.length) {
       const empty = doc.createElement('div')
       empty.className = 'h84-empty'
       empty.textContent = tr('emptySessions')
       sessionsEl.append(empty)
-      return
+    } else if (!filtered.length) {
+      const empty = doc.createElement('div')
+      empty.className = 'h84-empty'
+      empty.textContent = tr('noMatchSessions')
+      sessionsEl.append(empty)
+    } else {
+      for (const s of filtered) {
+        const btn = doc.createElement('button')
+        btn.type = 'button'
+        btn.className = 'h84-session-row' + (s.id === snap.sessionId ? ' is-current' : '') + (s.waiting ? ' is-waiting' : '')
+        btn.dataset.openSession = s.id
+        const glyph = STATUS_GLYPH[s.status] || '○'
+        const main = doc.createElement('span')
+        main.className = 'h84-session-title'
+        main.textContent = `${glyph} ${s.pinned ? '★ ' : ''}${s.title}`
+        const rel = formatRelativeTime(s.updatedAt, lang)
+        if (rel) {
+          const time = doc.createElement('span')
+          time.className = 'h84-session-time'
+          time.textContent = rel
+          btn.append(main, time)
+        } else {
+          btn.append(main)
+        }
+        sessionsEl.append(btn)
+      }
     }
-    for (const s of snap.sessions) {
-      const btn = doc.createElement('button')
-      btn.type = 'button'
-      btn.className = 'h84-session-row' + (s.id === snap.sessionId ? ' is-current' : '') + (s.waiting ? ' is-waiting' : '')
-      btn.dataset.openSession = s.id
-      const glyph = STATUS_GLYPH[s.status] || '○'
-      btn.textContent = `${glyph} ${s.title}`
-      sessionsEl.append(btn)
+    renderPeek()
+  }
+
+  function renderRichBody(container, text) {
+    container.replaceChildren()
+    const segments = parseCodeSegments(text)
+    for (const seg of segments) {
+      if (seg.type === 'code') {
+        const wrap = doc.createElement('div')
+        wrap.className = 'h84-code-block'
+        const head = doc.createElement('div')
+        head.className = 'h84-code-head'
+        const langTag = doc.createElement('span')
+        langTag.textContent = seg.lang || 'code'
+        const copyBtn = doc.createElement('button')
+        copyBtn.type = 'button'
+        copyBtn.className = 'h84-btn-sm'
+        copyBtn.dataset.copyCode = '1'
+        copyBtn.textContent = tr('copyCode')
+        copyBtn.addEventListener('click', async e => {
+          e.stopPropagation()
+          sound.click(win)
+          try {
+            await win.navigator?.clipboard?.writeText?.(seg.content)
+            notify?.(tr('copiedCode'))
+          } catch {
+            notify?.(tr('noClip'))
+          }
+        })
+        head.append(langTag, copyBtn)
+        const pre = doc.createElement('pre')
+        pre.className = 'h84-code-pre'
+        pre.textContent = seg.content
+        wrap.append(head, pre)
+        container.append(wrap)
+      } else if (seg.content) {
+        const span = doc.createElement('div')
+        span.className = 'h84-msg-text'
+        span.textContent = seg.content
+        container.append(span)
+      }
     }
   }
 
@@ -306,6 +565,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     bar.innerHTML = `
       <button type="button" class="h84-btn-sm" data-mact="copy">${tr('copy')}</button>
       <button type="button" class="h84-btn-sm" data-mact="fill">${tr('fillMain')}</button>
+      <button type="button" class="h84-btn-sm" data-mact="send">${tr('sendMain')}</button>
       <button type="button" class="h84-btn-sm" data-mact="note">${tr('saveNote')}</button>
     `
     bar.addEventListener('click', async e => {
@@ -325,6 +585,9 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       } else if (act === 'fill') {
         const ok = bridge.fillHostDraft(txt, { replace: false })
         notify?.(ok ? tr('filled') : tr('noInput'))
+      } else if (act === 'send') {
+        const ok = bridge.sendHostMessage(txt)
+        notify?.(ok ? tr('sentHost') : tr('sendFail'))
       } else if (act === 'note') {
         const idx = noteStore.appendNote('Sidecar', txt)
         notify?.(en ? `Saved to Note Pad P${idx + 1}` : `已存入便签第 ${idx + 1} 页`)
@@ -338,14 +601,31 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     item.className = `h84-msg h84-msg-${kind}`
     const body = doc.createElement('div')
     body.className = 'h84-msg-body'
-    body.textContent = text
+    let rawText = String(text || '')
+    if (kind === 'assistant') {
+      renderRichBody(body, rawText)
+    } else {
+      body.textContent = rawText
+    }
     item.append(body)
     if (kind === 'assistant') {
-      attachAssistantActions(item, () => body.textContent || '')
+      attachAssistantActions(item, () => rawText)
     }
     logEl.append(item)
     logEl.scrollTop = logEl.scrollHeight
-    return { item, body }
+    return {
+      item,
+      body,
+      setPlain(next) {
+        rawText = String(next || '')
+        body.textContent = rawText
+      },
+      setRich(next) {
+        rawText = String(next || '')
+        renderRichBody(body, rawText)
+      },
+      getRaw: () => rawText,
+    }
   }
 
   // Restore persisted sidecar history
@@ -371,6 +651,32 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       notify?.(ok ? tr('filled') : tr('noInput'))
       return { ok }
     },
+    read_host_chat({ limit } = {}) {
+      const n = Math.max(1, Math.min(12, Number(limit) || 6))
+      const snap = bridge.getSnapshot()
+      const msgs = (bridge.getConversationMessages?.() || []).slice(-n).map(m => ({
+        role: m.role,
+        text: sanitizePaths(m.text).slice(0, 800),
+      }))
+      return {
+        ok: true,
+        sessionTitle: snap.sessionTitle || '',
+        status: snap.status || 'idle',
+        messages: msgs,
+      }
+    },
+    save_scrapbook({ title, body, kind, pinned } = {}) {
+      if (!scrapbookStore) return { ok: false, error: 'Scrapbook unavailable' }
+      const entry = scrapbookStore.add({
+        title: title || '',
+        body: body || '',
+        kind: kind || 'clip',
+        pinned: Boolean(pinned),
+      })
+      if (!entry) return { ok: false, error: 'Empty clip body' }
+      notify?.(en ? `Saved to Scrapbook: ${entry.title}` : `已存入 Scrapbook：${entry.title}`)
+      return { ok: true, id: entry.id, title: entry.title }
+    },
   }
 
   function setBusyState(next) {
@@ -379,21 +685,41 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     askBtn.dataset.act = busy ? 'stop' : 'ask'
   }
 
-  async function askSidecar(promptText) {
-    const text = String(promptText || '').trim()
-    if (!text || busy) return
+  async function askSidecar(promptText, displayLabel = '') {
+    const raw = String(promptText || '').trim()
+    if (!raw || busy) return
+    const expanded = expandSlashCommand(raw, { win, bridge, lang })
+    if (expanded.errorKey) {
+      notify?.(tr(expanded.errorKey))
+      return
+    }
+    const text = expanded.prompt
+    const shownUser = displayLabel || expanded.label || text
+
     setBusyState(true)
     abortCtrl = typeof win.AbortController === 'function' ? new win.AbortController() : new AbortController()
     sidecarMessages.push({ role: 'user', content: text })
     saveHistory()
-    appendLog('user', `> ${text}`)
+    appendLog('user', `> ${shownUser}`)
     const streamSlot = appendLog('assistant', 'THINKING…')
     let streamed = false
+
+    const payloadMessages = sidecarMessages.slice(-10).map(m => ({ ...m }))
+    if (attachHostCtx) {
+      const ctxSnippet = buildHostContextSnippet(bridge, 4)
+      if (ctxSnippet) {
+        const lastIdx = payloadMessages.length - 1
+        payloadMessages[lastIdx] = {
+          ...payloadMessages[lastIdx],
+          content: `[Attached Host DSH Context]\n${ctxSnippet}\n\n[User Request]\n${payloadMessages[lastIdx].content}`,
+        }
+      }
+    }
 
     try {
       const { reply, toolLogs } = await runSidecarTurn({
         config: savedConfig,
-        messages: sidecarMessages.slice(-10),
+        messages: payloadMessages,
         toolHandlers,
         fetchImpl: fetchImpl || win.fetch?.bind(win) || globalThis.fetch,
         stream: true,
@@ -401,7 +727,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
         lang,
         onDelta(_chunk, full) {
           streamed = true
-          streamSlot.body.textContent = full
+          streamSlot.setPlain(full)
           logEl.scrollTop = logEl.scrollHeight
         },
       })
@@ -411,7 +737,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
         toolNode.textContent = `[TOOL:${tl.name}] ${JSON.stringify(tl.result)}`
         logEl.insertBefore(toolNode, streamSlot.item)
       }
-      streamSlot.body.textContent = reply
+      streamSlot.setRich(reply)
       sidecarMessages.push({ role: 'assistant', content: reply })
       saveHistory()
       logEl.scrollTop = logEl.scrollHeight
@@ -419,8 +745,9 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       if (err?.name === 'AbortError') {
         if (!streamed) streamSlot.item.remove()
         else {
-          const partial = streamSlot.body.textContent
+          const partial = streamSlot.getRaw()
           if (partial && partial !== 'THINKING…') {
+            streamSlot.setRich(partial)
             sidecarMessages.push({ role: 'assistant', content: partial })
             saveHistory()
           }
@@ -437,12 +764,26 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
   }
 
   const unsub = bridge.subscribe(renderRemote)
+  const unsubSb = scrapbookStore?.subscribe?.(renderSbQuick)
   const unsubPrefs = prefs.subscribe((key, val) => {
     if (key === CONFIG_KEY && val && typeof val === 'object') {
-      syncSidecarForm(cfgBox, 'data-field', savedConfig, val)
+      Object.assign(savedConfig, DEFAULT_SIDECAR_CONFIG, val)
+      savedConfig.protocol = resolveProtocol(savedConfig)
+      renderModelBadge()
     }
   })
   renderRemote()
+
+  searchIn.addEventListener('input', () => {
+    sessionQuery = searchIn.value
+    renderRemote()
+  })
+
+  ctxToggleEl.addEventListener('change', () => {
+    sound.click(win)
+    attachHostCtx = ctxToggleEl.checked
+    prefs.set(ATTACH_CTX_KEY, attachHostCtx)
+  })
 
   root.addEventListener('click', e => {
     const tabBtn = e.target.closest('[data-tab]')
@@ -451,6 +792,26 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       activeTab = tabBtn.dataset.tab
       for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('is-active', b.dataset.tab === activeTab)
       for (const p of root.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== activeTab
+      return
+    }
+    const filterBtn = e.target.closest('[data-sfilter]')
+    if (filterBtn) {
+      sound.click(win)
+      sessionFilter = filterBtn.dataset.sfilter
+      for (const b of root.querySelectorAll('[data-sfilter]')) b.classList.toggle('is-active', b.dataset.sfilter === sessionFilter)
+      renderRemote()
+      return
+    }
+    const sbPick = e.target.closest('[data-sb-pick]')
+    if (sbPick) {
+      sound.click(win)
+      const item = scrapbookStore?.getSnapshot?.().items.find(x => x.id === sbPick.dataset.sbPick)
+      if (item) {
+        remoteInput.value = item.body
+        remoteInput.focus()
+      }
+      showSbQuick = false
+      renderSbQuick()
       return
     }
     const openRow = e.target.closest('[data-open-session]')
@@ -468,17 +829,17 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       const last = bridge.getLatestAssistantMessage().trim()
       if (kind === 'polish') {
         if (!draft) return notify?.(tr('noDraft'))
-        askSidecar(en ? `Polish this draft prompt to be clearer and more specific:\n\n${draft}` : `请帮我润色以下准备发给 AI 的草稿，使其更清晰具体：\n\n${draft}`)
+        askSidecar(en ? `Polish this draft prompt to be clearer and more specific:\n\n${draft}` : `请帮我润色以下准备发给 AI 的草稿，使其更清晰具体：\n\n${draft}`, en ? '[Polish Draft]' : '[润色草稿]')
       } else if (kind === 'critique') {
         if (!last) return notify?.(tr('noLast'))
-        askSidecar(en ? `Review this reply and point out gaps, bugs, or edge cases:\n\n${last.slice(0, 3000)}` : `请审查以下回复，指出漏洞、遗漏或潜在风险：\n\n${last.slice(0, 3000)}`)
+        askSidecar(en ? `Review this reply and point out gaps, bugs, or edge cases:\n\n${last.slice(0, 3000)}` : `请审查以下回复，指出漏洞、遗漏或潜在风险：\n\n${last.slice(0, 3000)}`, en ? '[Critique Reply]' : '[挑刺回复]')
       } else if (kind === 'translate') {
         const src = draft || last
         if (!src) return notify?.(tr('noTrans'))
-        askSidecar(en ? `Translate naturally (EN<->ZH):\n\n${src.slice(0, 3000)}` : `请将以下内容自然地翻译（中译英或英译中）：\n\n${src.slice(0, 3000)}`)
+        askSidecar(en ? `Translate naturally (EN<->ZH):\n\n${src.slice(0, 3000)}` : `请将以下内容自然地翻译（中译英或英译中）：\n\n${src.slice(0, 3000)}`, en ? '[Translate]' : '[翻译]')
       } else if (kind === 'summary') {
         if (!last) return notify?.(tr('noSummary'))
-        askSidecar(en ? `Summarize the following in 3-5 bullet points:\n\n${last.slice(0, 3000)}` : `请用 3-5 条要点总结以下内容：\n\n${last.slice(0, 3000)}`)
+        askSidecar(en ? `Summarize the following in 3-5 bullet points:\n\n${last.slice(0, 3000)}` : `请用 3-5 条要点总结以下内容：\n\n${last.slice(0, 3000)}`, en ? '[Summary]' : '[总结]')
       }
       return
     }
@@ -486,7 +847,13 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     if (!actBtn) return
     const act = actBtn.dataset.act
     sound.click(win)
-    if (act === 'fill') {
+    if (act === 'toggle-peek') {
+      peekExpanded = !peekExpanded
+      renderPeek()
+    } else if (act === 'toggle-sb') {
+      showSbQuick = !showSbQuick
+      renderSbQuick()
+    } else if (act === 'fill') {
       const val = remoteInput.value.trim()
       if (!val) return
       const ok = bridge.fillHostDraft(val, { replace: false })
@@ -498,21 +865,8 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
       const ok = bridge.sendHostMessage(val)
       if (ok) remoteInput.value = ''
       notify?.(ok ? tr('sentHost') : tr('sendFail'))
-    } else if (act === 'toggle-cfg') {
-      showConfig = !showConfig
-      cfgBox.hidden = !showConfig
-      if (showConfig) fillConfigInputs()
-    } else if (act === 'save-cfg') {
-      const next = { ...savedConfig }
-      for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-        const el = cfgBox.querySelector(`[data-field="${key}"]`)
-        if (el) next[key] = el.value.trim()
-      }
-      next.protocol = resolveProtocol(next)
-      prefs.set(CONFIG_KEY, next)
-      showConfig = false
-      cfgBox.hidden = true
-      notify?.(tr('savedCfg'))
+    } else if (act === 'open-model-settings') {
+      desktopApi?.openApp?.('settings', { tab: 'model' })
     } else if (act === 'ask') {
       const val = sidecarInput.value.trim()
       if (!val) return
@@ -536,19 +890,19 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     }
   })
   sidecarInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       if (!busy) root.querySelector('[data-act="ask"]')?.click()
     }
   })
 
-  function switchToSidecar(promptText = '', { autoSend = false } = {}) {
+  function switchToSidecar(promptText = '', { autoSend = false, displayLabel = '' } = {}) {
     activeTab = 'sidecar'
     for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('is-active', b.dataset.tab === activeTab)
     for (const p of root.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== activeTab
     if (promptText) {
       if (autoSend && savedConfig.apiKey?.trim()) {
-        askSidecar(promptText)
+        askSidecar(promptText, displayLabel)
       } else {
         sidecarInput.value = promptText
         sidecarInput.focus()
@@ -562,6 +916,7 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, alarmStore, fetchIm
     destroy() {
       abortCtrl?.abort()
       unsub()
+      unsubSb?.()
       unsubPrefs()
     },
   }

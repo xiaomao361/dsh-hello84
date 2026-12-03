@@ -236,8 +236,9 @@ test('InnerLife honors [NO_SHARE], dedup similarity, and model-backed proactive 
   assert.equal(shared.length, 1)
   assert.equal(il.getSnapshot().pending.length, 1)
 
-  // Duplicate suppression on non-manual tick
-  il.setConfig({ cooldownMinutes: 0 })
+  // Duplicate suppression on non-manual tick (requires opt-in allowBackgroundModel)
+  assert.equal(il.getSnapshot().allowBackgroundModel, false)
+  il.setConfig({ cooldownMinutes: 0, allowBackgroundModel: true })
   il.pushInbox('afterthought', '再次确认参数校验')
   const r3 = await il.tick({ manual: false })
   assert.equal(r3.outcome, 'dedup')
@@ -626,4 +627,411 @@ test('Control Panel, Pet Mac, Alarm Breathe 60s, and bilingual toggle work witho
   assert.match(alarmWin.querySelector('[data-label]').textContent, /吸气/)
 
   widget.destroy()
+})
+
+test('InnerLife keeps background model calls off by default and blocks them in DND mode', async () => {
+  async function runScenario({ persistedState, configPatch, source, text }) {
+    const win = makeDom()
+    if (persistedState) {
+      win.localStorage.setItem('dsh-hello84.innerlife.v1', JSON.stringify(persistedState))
+    }
+    win.localStorage.setItem('dsh-hello84.minidsh.config.v1', JSON.stringify({
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-bg-guard-test',
+      model: 'deepseek-flash',
+    }))
+
+    const bridge = createHostBridge(win, { initialState: { status: 'idle', sessionTitle: 'Privacy Guard' } })
+    const popped = []
+    let fetchCalls = 0
+    const fakeFetch = async () => {
+      fetchCalls++
+      return {
+        ok: true,
+        async json() { return { choices: [{ message: { content: 'AI background insight #' + fetchCalls } }] } },
+      }
+    }
+
+    const il = createInnerLifeEngine(win, bridge, {
+      onProactiveShare: item => popped.push(item),
+      fetchImpl: fakeFetch,
+    })
+    try {
+      if (configPatch) il.setConfig(configPatch)
+      il.pushInbox(source, text)
+      const res = await il.tick({ manual: false })
+      return { snap: il.getSnapshot(), res, fetchCalls, poppedCount: popped.length }
+    } finally {
+      il.destroy()
+    }
+  }
+
+  // 1. Default off even with Sidecar API key & legacy persisted state
+  const s1 = await runScenario({
+    persistedState: { enabled: true, dnd: false },
+    source: 'draft',
+    text: '这是一段还没发出去的草稿内容，绝对不应该在默认情况下被发往外部模型',
+  })
+  assert.equal(s1.snap.allowBackgroundModel, false)
+  assert.equal(s1.res.outcome, 'shared')
+  assert.equal(s1.res.candidate.generationSource, 'heuristic')
+  assert.equal(s1.fetchCalls, 0)
+
+  // 2. Opt-in enables background model calls when DND is off
+  const s2 = await runScenario({
+    configPatch: { allowBackgroundModel: true, dnd: false },
+    source: 'note',
+    text: '便签内容：准备整理 DSH 隐私说明',
+  })
+  assert.equal(s2.res.outcome, 'shared')
+  assert.equal(s2.res.candidate.generationSource, 'model')
+  assert.equal(s2.fetchCalls, 1)
+  assert.equal(s2.poppedCount, 1)
+
+  // 3. DND blocks both popup bubbles and background model requests even when allowBackgroundModel is true
+  const s3 = await runScenario({
+    configPatch: { allowBackgroundModel: true, dnd: true },
+    source: 'error',
+    text: '构建失败：权限校验异常',
+  })
+  assert.equal(s3.res.outcome, 'shared')
+  assert.equal(s3.res.candidate.generationSource, 'heuristic')
+  assert.equal(s3.fetchCalls, 0)
+  assert.equal(s3.poppedCount, 0)
+})
+
+test('Terminal 2.0 supports VFS, virtual mounts (/notes, /page), pipes, redirects, dev tools, and ambient', async () => {
+  const win = makeDom()
+  win.document.title = 'DSH Workbench'
+  win.document.body.innerHTML = '<main><p>Hello 1984 API Reference</p><p>Second line about CRT</p></main>'
+  const bridge = createHostBridge(win, { initialState: { status: 'idle', sessionId: 's1', sessionTitle: 'Shell Lab' } })
+  const noteStore = createNotePadStore(win)
+  const alarmStore = createAlarmStore(win, bridge)
+  let ambientMode = 'off'
+  const fakeFetch = async url => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    async text() { return JSON.stringify({ ok: true, meta: { url, ver: 84 } }) },
+  })
+  const term = createTerminalEngine({
+    win,
+    bridge,
+    noteStore,
+    alarmStore,
+    desktopApi: { applyAmbient: m => { ambientMode = m } },
+    fetchImpl: fakeFetch,
+  })
+
+  try {
+    // 1. VFS navigation, chaining, redirects, cp/mv/rm
+    assert.equal((await term.execute('pwd')).output, '/home/mac')
+    await term.execute('mkdir -p work/sub && cd work/sub && echo "alpha" > a.txt && echo "beta" >> a.txt')
+    assert.equal((await term.execute('pwd')).output, '/home/mac/work/sub')
+    assert.equal((await term.execute('cat a.txt')).output, 'alpha\nbeta')
+    await term.execute('cp a.txt b.txt && mv b.txt c.txt')
+    assert.equal((await term.execute('cat c.txt | wc -l')).output, '2')
+    await term.execute('rm a.txt')
+    assert.match((await term.execute('ls')).output, /c\.txt/)
+
+    // 2. Virtual mounts: /notes read-write & /page read-only
+    await term.execute('echo "synced from shell" > /notes/p1.txt')
+    assert.equal(noteStore.getSnapshot().pages[0], 'synced from shell')
+    assert.equal((await term.execute('cat /notes/p1.txt')).output, 'synced from shell')
+    assert.equal((await term.execute('cat /page/title')).output, 'DSH Workbench')
+    assert.match((await term.execute('cat /page/text | grep -i "api"')).output, /Hello 1984 API Reference/)
+
+    // 3. Pipes, env vars, sort/uniq, ambient
+    await term.execute('export GREET=hello84')
+    assert.equal((await term.execute('echo "$GREET"')).output, 'hello84')
+    assert.equal((await term.execute('echo "b\na\nb\na" | sort | uniq')).output, 'a\nb')
+    await term.execute('ambient rain')
+    assert.equal(ambientMode, 'rain')
+
+    // 4. Dev utilities: calc, base64, json, uuid, ts, hash, curl
+    assert.match((await term.execute('calc (128 + 64) * 2')).output, /^384\b/)
+    assert.equal((await term.execute('echo "Hello 84" | base64 | base64 -d')).output, 'Hello 84')
+    assert.equal((await term.execute('curl https://api.example.com/info | json .meta.ver')).output, '84')
+    assert.match((await term.execute('uuid')).output, /^[0-9a-f-]{36}$/i)
+    assert.match((await term.execute('ts 0')).output, /1970-01-01T00:00:00\.000Z/)
+    assert.equal((await term.execute('echo -n "abc" | hash')).output.length, 64)
+
+    // 5. VFS path Tab completion (local files, mounts, and after pipes)
+    assert.equal(term.complete('cat /notes/p1').next, 'cat /notes/p1.txt ')
+    assert.equal(term.complete('cat c').next, 'cat c.txt ')
+    assert.equal(term.complete('cat c.txt | gr').next, 'cat c.txt | grep ')
+    assert.equal(term.complete('ambient r').next, 'ambient rain ')
+
+    // 6. Persistent alias/unalias, built-in vim/nano editor trigger, and matrix easter egg
+    await term.execute("alias sum='calc 40 + 44'")
+    const term2 = createTerminalEngine({ win, bridge, noteStore, alarmStore, fetchImpl: fakeFetch })
+    assert.match((await term2.execute('sum')).output, /^84\b/)
+    await term2.execute('unalias sum')
+    assert.equal((await term2.execute('sum')).exitCode, 127)
+
+    const vimRes = await term.execute('vim /notes/p1.txt')
+    assert.equal(vimRes.editor.mode, 'vim')
+    assert.equal(vimRes.editor.path, '/notes/p1.txt')
+    assert.equal(vimRes.editor.content, 'synced from shell')
+    const nanoRes = await term.execute('nano c.txt')
+    assert.equal(nanoRes.editor.mode, 'nano')
+    assert.equal((await term.execute('matrix')).matrix, true)
+  } finally {
+    alarmStore.destroy()
+  }
+})
+
+test('Scrapbook stores, pins, filters, and injects clips into host composer', async () => {
+  const { createScrapbookStore, renderScrapbookApp } = await import('../src/apps/scrapbook.js')
+  const win = makeDom()
+  win.document.title = 'Docs Page'
+  const bridge = createHostBridge(win)
+  const store = createScrapbookStore(win)
+  const added = store.add({ title: 'SQL Tip', body: 'SELECT 1;', kind: 'code' })
+  assert.ok(added.id)
+  store.togglePin(added.id)
+  assert.equal(store.getSnapshot().items[0].id, added.id)
+
+  const app = renderScrapbookApp(win.document, { win, bridge, scrapbookStore: store })
+  app.element.querySelector('[data-act="grab-link"]').click()
+  assert.ok(store.getSnapshot().items.some(i => i.kind === 'link' && i.title === 'Docs Page'))
+
+  const fillBtn = app.element.querySelector(`[data-item-act="fill"][data-id="${added.id}"]`)
+  fillBtn.click()
+  assert.equal(bridge.getHostDraft(), 'SELECT 1;')
+
+  app.destroy()
+  store.destroy()
+})
+
+test('Calculator supports decimal math, Hex/Bin programmer radix conversion, and zero-division guard', async () => {
+  const { createCalculatorEngine } = await import('../src/apps/calculator.js')
+  const calc = createCalculatorEngine()
+  calc.inputDigit('1')
+  calc.inputDigit('2')
+  calc.inputOp('+')
+  calc.inputDigit('8')
+  calc.evaluate()
+  assert.equal(calc.getSnapshot().display, '20')
+  assert.equal(calc.getSnapshot().hex, '14')
+  assert.equal(calc.getSnapshot().bin, '10100')
+
+  calc.setBase(16)
+  calc.clear()
+  calc.inputDigit('F')
+  calc.inputDigit('F')
+  calc.inputOp('+')
+  calc.inputDigit('1')
+  calc.evaluate()
+  assert.equal(calc.getSnapshot().display, '100')
+  assert.equal(calc.getSnapshot().dec, '256')
+
+  calc.setBase(10)
+  calc.inputOp('/')
+  calc.inputDigit('0')
+  calc.evaluate()
+  assert.equal(calc.getSnapshot().display, 'ERR')
+})
+
+test('Desktop renders 12 DSH-native apps in 2x6 grid with 32px 4-tone icons (including DeepSeek whale Mini DSH & DevKit)', () => {
+  const win = makeDom()
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '.h84-stage{}')
+  const icons = widget.shadow.querySelectorAll('.h84-desk-icon')
+  assert.equal(icons.length, 12)
+  assert.equal(icons[0].dataset.openApp, 'mini-dsh')
+  const firstSvg = icons[0].querySelector('svg')
+  assert.equal(firstSvg.getAttribute('width'), '32')
+  assert.equal(firstSvg.getAttribute('viewBox'), '0 0 32 32')
+
+  widget.setExpanded(true)
+  widget.openApp('devkit')
+  widget.openApp('scrapbook')
+  widget.openApp('calculator')
+  assert.ok(widget.shadow.querySelector('[data-app="devkit"]'))
+  assert.ok(widget.shadow.querySelector('[data-app="scrapbook"]'))
+  assert.ok(widget.shadow.querySelector('[data-app="calculator"]'))
+  assert.equal(widget.shadow.querySelector('[data-open-app="macweb"]'), null)
+  widget.destroy()
+})
+
+test('DevKit 84 formats/sorts JSON, decodes UTF-8 Base64 & JWT, matches Regex, and converts timestamps', async () => {
+  const {
+    formatJsonText,
+    encodeBase64Utf8,
+    decodeBase64Utf8,
+    decodeJwtPayload,
+    testRegexMatches,
+    convertTimestamp,
+    renderDevKitApp,
+  } = await import('../src/apps/devkit.js')
+
+  const sorted = formatJsonText('{"b":1,"a":{"z":2,"c":3}}', { indent: 2, sortKeys: true })
+  assert.equal(sorted.kind, 'Object (2 keys)')
+  assert.ok(sorted.output.indexOf('"a"') < sorted.output.indexOf('"b"'))
+
+  const b64 = encodeBase64Utf8('你好 1984!')
+  assert.equal(decodeBase64Utf8(b64), '你好 1984!')
+
+  const fakeJwt = `${encodeBase64Utf8('{"alg":"HS256","typ":"JWT"}')}.${encodeBase64Utf8('{"sub":"mac84","exp":4102444800}')}.sig`
+  const decoded = decodeJwtPayload(`Bearer ${fakeJwt}`)
+  assert.equal(decoded.header.alg, 'HS256')
+  assert.equal(decoded.payload.sub, 'mac84')
+  assert.match(decoded.meta.join('\n'), /VALID/)
+
+  const reRes = testRegexMatches('(\\w+)=(\\d+)', 'gm', 'a=12 b=34')
+  assert.equal(reRes.matches.length, 2)
+  assert.deepEqual(reRes.matches[0].groups, ['a', '12'])
+
+  const tsRes = convertTimestamp('0')
+  assert.equal(tsRes.sec, 0)
+  assert.equal(tsRes.iso, '1970-01-01T00:00:00.000Z')
+
+  const win = makeDom()
+  const noteStore = createNotePadStore(win)
+  const app = renderDevKitApp(win.document, { win, noteStore })
+  app.element.querySelector('[data-json-in]').value = '{"k":84}'
+  app.element.querySelector('[data-dkact="json-fmt"]').click()
+  assert.match(app.element.querySelector('[data-json-status]').textContent, /^OK · Object/)
+  app.element.querySelector('[data-dkact="json-note"]').click()
+  assert.ok(noteStore.getSnapshot().pages.some(p => p.includes('"k": 84')))
+  app.destroy()
+})
+
+test('Mini DSH cockpit supports session filtering, live peek, Scrapbook quick-pick, context-attached sidecar, code blocks, and DSH tools', async () => {
+  const { parseCodeSegments, buildHostContextSnippet, renderMiniDsh } = await import('../src/apps/mini-dsh.js')
+  const { createScrapbookStore } = await import('../src/apps/scrapbook.js')
+
+  // 1. Code block parser
+  const segs = parseCodeSegments('Look:\n```js\nconst x = 1\n```\nDone.')
+  assert.equal(segs.length, 3)
+  assert.equal(segs[1].type, 'code')
+  assert.equal(segs[1].lang, 'js')
+  assert.equal(segs[1].content, 'const x = 1')
+
+  // 2. Host context snippet sanitizes paths
+  const win = makeDom()
+  const sentToHost = []
+  const bridge = createHostBridge(win, {
+    initialState: {
+      status: 'waiting',
+      sessionId: 's1',
+      sessionTitle: 'Deploy Check',
+      sessions: [
+        { id: 's1', title: 'Deploy Check', status: 'waiting', waiting: true, running: true, pinned: true, updatedAt: Date.now() },
+        { id: 's2', title: 'Idle Chat', status: 'idle', waiting: false, running: false, pinned: false, updatedAt: Date.now() - 120000 },
+      ],
+    },
+    sendMessage: txt => { sentToHost.push(txt); return true },
+  })
+  const ctxText = buildHostContextSnippet(bridge, 4)
+  assert.match(ctxText, /\/Users\/<user>\/secret\/app\.js/)
+
+  const noteStore = createNotePadStore(win)
+  const scrapbookStore = createScrapbookStore(win)
+  const alarmStore = createAlarmStore(win, bridge)
+
+  // Save API key & mock fetch to verify context attachment + code block render + tools
+  getPrefs(win).set('minidsh.config.v1', {
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKey: 'sk-test-cockpit',
+    model: 'deepseek-flash',
+  })
+  const seenPayloads = []
+  const fakeFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body)
+    seenPayloads.push(body)
+    if (seenPayloads.length === 1) {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        async json() {
+          return {
+            choices: [{
+              message: {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                  { id: 'c1', type: 'function', function: { name: 'read_host_chat', arguments: '{"limit":2}' } },
+                  { id: 'c2', type: 'function', function: { name: 'save_scrapbook', arguments: '{"title":"Fixed SQL","body":"SELECT 84;","kind":"code","pinned":true}' } },
+                ],
+              },
+            }],
+          }
+        },
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      async json() {
+        return {
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: '建议这样改：\n```sql\nSELECT 84;\n```',
+            },
+          }],
+        }
+      },
+    }
+  }
+
+  const mini = renderMiniDsh(win.document, {
+    win,
+    bridge,
+    noteStore,
+    scrapbookStore,
+    alarmStore,
+    fetchImpl: fakeFetch,
+  })
+  win.document.body.append(mini.element)
+
+  // 3. Session filter pills & search
+  assert.equal(mini.element.querySelectorAll('.h84-session-row').length, 2)
+  mini.element.querySelector('[data-sfilter="waiting"]').click()
+  assert.equal(mini.element.querySelectorAll('.h84-session-row').length, 1)
+  mini.element.querySelector('[data-sfilter="all"]').click()
+  const sSearch = mini.element.querySelector('[data-ssearch]')
+  sSearch.value = 'Idle'
+  sSearch.dispatchEvent(new win.Event('input'))
+  assert.equal(mini.element.querySelectorAll('.h84-session-row').length, 1)
+
+  // 4. Live Thread Peek toggle
+  const peekBody = mini.element.querySelector('[data-peek-body]')
+  assert.equal(peekBody.hidden, true)
+  mini.element.querySelector('[data-act="toggle-peek"]').click()
+  assert.equal(peekBody.hidden, false)
+  assert.equal(peekBody.querySelectorAll('.h84-peek-row').length, 2)
+
+  // 5. Scrapbook quick-pick fills remote input
+  mini.element.querySelector('[data-act="toggle-sb"]').click()
+  const firstPick = mini.element.querySelector('[data-sb-pick]')
+  assert.ok(firstPick)
+  firstPick.click()
+  assert.ok(mini.element.querySelector('[data-remote-input]').value.length > 0)
+
+  // 6. Sidecar with attached host context + read_host_chat & save_scrapbook tools + code block + sendMain
+  mini.element.querySelector('[data-tab="sidecar"]').click()
+  const ctxToggle = mini.element.querySelector('[data-ctx-toggle]')
+  ctxToggle.checked = true
+  ctxToggle.dispatchEvent(new win.Event('change'))
+  mini.element.querySelector('[data-sidecar-input]').value = '帮我看下当前会话'
+  mini.element.querySelector('[data-act="ask"]').click()
+  await new Promise(resolve => setTimeout(resolve, 30))
+
+  assert.match(seenPayloads[0].messages.at(-1).content, /\[Attached Host DSH Context\]/)
+  assert.ok(scrapbookStore.getSnapshot().items.some(i => i.title === 'Fixed SQL'))
+  assert.equal(mini.element.querySelector('.h84-code-pre')?.textContent, 'SELECT 84;')
+
+  // One-click send assistant reply to host DSH
+  mini.element.querySelector('[data-mact="send"]').click()
+  assert.equal(sentToHost.length, 1)
+  assert.match(sentToHost[0], /SELECT 84;/)
+
+  mini.destroy()
+  scrapbookStore.destroy()
+  alarmStore.destroy()
 })

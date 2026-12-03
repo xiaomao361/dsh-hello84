@@ -1,4 +1,4 @@
-# Hello '84 维护交接 · v0.4.0
+# Hello '84 维护交接 · v0.5.0
 
 Hello '84 是 DeepSeek Harness（DSH）的悬浮 Macintosh 挂件。安装命令、应用清单和 Terminal 指令见 [README](README.md)。
 
@@ -7,12 +7,14 @@ Hello '84 是 DeepSeek Harness（DSH）的悬浮 Macintosh 挂件。安装命令
 | 位置 | 维护内容 |
 | --- | --- |
 | [package.json](package.json)、[cordis.patch.yml](cordis.patch.yml)、[src/client.js](src/client.js) | 声明 DSH bundle，注册 Web 客户端并挂载挂件。[宿主桥接](src/host-bridge.js)负责会话和输入框。[构建脚本](scripts/build.mjs)把源码与 CSS 编译为 DSH 加载的 `lib/client.js`。 |
-| [桌面](src/desktop.js)、[样式](src/style.css) | 管理 Shadow DOM、子窗口、迷你机身、菜单和快捷键。自 v0.3.1 起宿主和舞台均为零尺寸，只在机身和菜单上接收指针，以保留 DSH 标题栏的原生拖动。 |
-| [Control Panel](src/apps/settings-app.js)、[语言资源](src/i18n.js) | 从迷你机身右键菜单或桌面的 Control Panel 进入。通用页管理语言、CRT、声音、开机画面和位置；模型页管理副脑连接；InnerLife 页管理自动琢磨、免打扰、性格和冷却。 |
-| [Mini DSH](src/apps/mini-dsh.js)、[模型客户端](src/llm-client.js) | 控制面板模型页和 Mini DSH 的 API 面板共用一份配置。保存后两个窗口同步；控制面板的「测试连通」使用表单当前值发送一次简短请求，保存是单独操作。 |
-| [InnerLife](src/innerlife.js)、[InnerLife 应用](src/apps/innerlife-app.js) | 默认跟随副脑配置。要用独立模型，在 InnerLife 自己的「模型/协议」中取消跟随并保存连接参数。无可用 Key 时走本地规则；模型请求出错时留下回退记录。 |
+| [桌面](src/desktop.js)、[样式](src/style.css)、[图标](src/icons.js) | 管理 Shadow DOM、32×32 四阶像素图标（含 Mini DSH 专属 DeepSeek 像素鲸鱼与 DevKit 工具箱图标）、2×6 12 款本地桌面应用、三套 CRT 主题、子窗口与迷你机身。宿主与 `.h84-stage` 保持零尺寸且核心交互区标记 `no-drag`，以保留 DSH 标题栏原生拖动。 |
+| [Control Panel](src/apps/settings-app.js)、[语言资源](src/i18n.js) | 统一设置中心（从迷你机身右键或桌面进入）：通用页管理语言、CRT、声音、开机画面和位置；**模型与协议页统一管理 Mini DSH 主模型与 InnerLife 可选独立覆盖模型（均支持测试连通）**；InnerLife 页管理自动琢磨、后台模型权限、免打扰、性格和冷却。 |
+| [Mini DSH](src/apps/mini-dsh.js)、[模型客户端](src/llm-client.js) | 宿主桥接驾驶舱（会话筛选/微预览/Scrapbook 快捷注入）+ 上下文感知旁路副脑（附带主会话上下文、1-bit 代码块、`read_host_chat`/`save_scrapbook` 工具）。顶栏模型徽章与 `⚙ API` 直达 Control Panel 模型页，保存后实时同步。 |
+| [InnerLife](src/innerlife.js)、[InnerLife 应用](src/apps/innerlife-app.js) | 默认跟随主模型配置，独立覆盖统一在 Control Panel 模型页设置。`allowBackgroundModel` 默认关闭（旧版存储迁移同样默认 `false`），后台 tick 仅走本地启发；`dnd: true` 同时阻断气泡与后台模型请求。 |
+| [Terminal 2.0](src/apps/terminal.js)、[虚拟文件系统](src/apps/terminal-vfs.js) | 提供持久化 VFS（`/home/mac`、`/tmp`）、实时挂载（`/notes`、`/page`、`/thoughts`、`/apps`）、管道/重定向、`vim`/`nano` 编辑器、`calc`/`base64`/`json`/`uuid`/`ts`/`hash`/`curl`、及 DSH 宿主联动指令。 |
+| [DevKit](src/apps/devkit.js)、[Scrapbook](src/apps/scrapbook.js)、[Calculator](src/apps/calculator.js) | 四合一极客工具箱（JSON/Codec+JWT/Regex/Time+UUID）、跨会话剪贴簿与程序员三进制计算器；DSH 版不内置浏览器（避免无扩展权限下的 CORS/iframe 受限体验），专注 DSH 本地满血效率。 |
 
-界面默认中文。桌面菜单、控制面板、Mini DSH、InnerLife、闹钟及终端帮助等接入了中英文资源。切换时，控制面板原地更新文字和选中语言，保留打开的页签和未保存字段；其他已开子窗口保留会话、画布或游戏进度，重新打开时读取当前语言。Note Pad、Floppy Disk、MacPaint、扫雷和部分终端输出仍含固定文案。
+界面默认中文，全部 12 款桌面应用均已接入中英文资源。切换语言时，控制面板原地更新文字和选中语言，保留打开的页签和未保存字段；已打开的其他应用保留运行状态，重开后读取当前语言。
 
 ## 协议与旧版数据
 

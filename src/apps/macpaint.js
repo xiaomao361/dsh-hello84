@@ -1,4 +1,5 @@
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 
 const MODE_COLORS = {
   classic: { bg: '#ffffff', fg: '#111111' },
@@ -7,20 +8,22 @@ const MODE_COLORS = {
 }
 
 export function renderMacPaint(doc, { win, getScreenMode, notify }) {
+  const lang = getLang(win)
+  const tr = key => t(lang, 'macpaint', key)
   const root = doc.createElement('div')
   root.className = 'h84-paint'
   root.innerHTML = `
     <div class="h84-app-bar">
-      <button type="button" class="h84-btn is-active" data-tool="pen">画笔</button>
-      <button type="button" class="h84-btn" data-tool="spray">喷枪</button>
-      <button type="button" class="h84-btn" data-tool="eraser">橡皮</button>
-      <select class="h84-select" data-size aria-label="画笔粗细">
+      <button type="button" class="h84-btn is-active" data-tool="pen">${tr('pen')}</button>
+      <button type="button" class="h84-btn" data-tool="spray">${tr('spray')}</button>
+      <button type="button" class="h84-btn" data-tool="eraser">${tr('eraser')}</button>
+      <select class="h84-select" data-size aria-label="Brush size">
         <option value="2">2px</option>
         <option value="4" selected>4px</option>
         <option value="8">8px</option>
       </select>
-      <button type="button" class="h84-btn" data-act="clear">清空</button>
-      <button type="button" class="h84-btn" data-act="save">存 PNG</button>
+      <button type="button" class="h84-btn" data-act="clear">${tr('clear')}</button>
+      <button type="button" class="h84-btn" data-act="save">${tr('save')}</button>
     </div>
     <div class="h84-paint-stage">
       <canvas class="h84-paint-canvas" width="320" height="190"></canvas>
@@ -107,7 +110,7 @@ export function renderMacPaint(doc, { win, getScreenMode, notify }) {
       a.href = canvas.toDataURL('image/png')
       a.download = `macpaint-${Date.now()}.png`
       a.click()
-      notify?.('MacPaint 画作已保存')
+      notify?.(tr('saved'))
     }
   })
 

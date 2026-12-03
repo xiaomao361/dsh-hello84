@@ -368,7 +368,7 @@ export async function fetchWithProxyFallback({
   try {
     return await fetchImpl(endpoint, makeDirectOpts())
   } catch (err) {
-    if (err?.name === 'AbortError') throw err
+    if (err?.name === 'AbortError' || err?.name === 'PermissionError') throw err
     // Auto-fallback to local DSH server proxy when browser CORS blocks direct fetch
     try {
       const proxyRes = await fetchImpl('/hello84/proxy', makeProxyOpts())

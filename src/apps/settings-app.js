@@ -6,7 +6,7 @@ import { DEFAULT_SIDECAR_CONFIG, LLM_PROVIDERS, requestChatCompletion, resolvePr
 
 const CONFIG_KEY = 'minidsh.config.v1'
 
-export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, getScreenMode, notify }) {
+export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, getScreenMode, initialTab, notify }) {
   const prefs = getPrefs(win)
   let lang = getLang(win)
   const tr = (key, ...args) => t(lang, 'settings', key, ...args)
@@ -14,19 +14,22 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
   const cfg = { ...DEFAULT_SIDECAR_CONFIG, ...(prefs.get(CONFIG_KEY) || {}) }
   cfg.protocol = resolveProtocol(cfg)
   const ilSnap = innerLife.getSnapshot()
-  let activeTab = 'general'
+  const ilMc = { ...DEFAULT_SIDECAR_CONFIG, ...(ilSnap.modelConfig || {}) }
+  ilMc.protocol = resolveProtocol(ilMc)
+
+  let activeTab = ['general', 'model', 'innerlife'].includes(initialTab) ? initialTab : 'general'
   let curMode = getScreenMode?.() || prefs.get('screenMode', 'classic')
   let curAmbient = ambient.getMode(win) || prefs.get('ambientMode', 'off')
 
-  const providerOptions = Object.values(LLM_PROVIDERS)
-    .map(p => `<option value="${p.id}" ${cfg.provider === p.id ? 'selected' : ''}></option>`)
+  const makeProviderOptions = selectedId => Object.values(LLM_PROVIDERS)
+    .map(p => `<option value="${p.id}" ${selectedId === p.id ? 'selected' : ''}></option>`)
     .join('')
 
   const root = doc.createElement('div')
   root.className = 'h84-settings'
   root.innerHTML = `
     <div class="h84-tabs">
-      <button type="button" class="h84-tab is-active" data-stab="general" data-i18n="settings.tabGeneral"></button>
+      <button type="button" class="h84-tab" data-stab="general" data-i18n="settings.tabGeneral"></button>
       <button type="button" class="h84-tab" data-stab="model" data-i18n="settings.tabModel"></button>
       <button type="button" class="h84-tab" data-stab="innerlife" data-i18n="settings.tabInnerLife"></button>
     </div>
@@ -73,7 +76,7 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
     <div class="h84-set-pane" data-spane="model" hidden>
       <div class="h84-set-hint" data-i18n="settings.modelHint"></div>
       <div class="h84-sidecar-cfg" data-set-model-form>
-        <label><span data-i18n="miniDsh.providerLabel"></span><select data-mfield="provider">${providerOptions}</select></label>
+        <label><span data-i18n="miniDsh.providerLabel"></span><select data-mfield="provider">${makeProviderOptions(cfg.provider)}</select></label>
         <label><span data-i18n="miniDsh.protocolLabel"></span><select data-mfield="protocol">
           <option value="openai" ${cfg.protocol === 'openai' ? 'selected' : ''} data-i18n="miniDsh.protoOpenai"></option>
           <option value="anthropic" ${cfg.protocol === 'anthropic' ? 'selected' : ''} data-i18n="miniDsh.protoAnthropic"></option>
@@ -88,11 +91,33 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
         <button type="button" class="h84-btn" data-set-act="test-model" data-i18n="settings.testBtn"></button>
       </div>
       <div class="h84-set-hint" data-test-status></div>
+
+      <div class="h84-set-divider"></div>
+      <label class="h84-check">
+        <input type="checkbox" data-il-follow ${ilSnap.followSidecar ? 'checked' : ''}>
+        <span data-i18n="innerlife.followSidecar"></span>
+      </label>
+      <div class="h84-sidecar-cfg" data-il-model-form ${ilSnap.followSidecar ? 'hidden' : ''}>
+        <label><span data-i18n="miniDsh.providerLabel"></span><select data-il-field="provider">${makeProviderOptions(ilMc.provider)}</select></label>
+        <label><span data-i18n="miniDsh.protocolLabel"></span><select data-il-field="protocol">
+          <option value="openai" ${ilMc.protocol === 'openai' ? 'selected' : ''} data-i18n="miniDsh.protoOpenai"></option>
+          <option value="anthropic" ${ilMc.protocol === 'anthropic' ? 'selected' : ''} data-i18n="miniDsh.protoAnthropic"></option>
+        </select></label>
+        <label><span data-i18n="miniDsh.baseUrlLabel"></span><input type="text" data-il-field="baseUrl"></label>
+        <label><span data-i18n="miniDsh.apiKeyLabel"></span><input type="password" data-il-field="apiKey" placeholder="sk-..."></label>
+        <label><span data-i18n="miniDsh.modelLabel"></span><input type="text" data-il-field="model"></label>
+        <label><span data-i18n="miniDsh.proxyLabel"></span><input type="text" data-il-field="proxyUrl"></label>
+        <div class="h84-app-bar">
+          <button type="button" class="h84-btn" data-set-act="save-il-model" data-i18n="innerlife.saveModel"></button>
+          <button type="button" class="h84-btn" data-set-act="test-il-model" data-i18n="settings.testBtn"></button>
+        </div>
+      </div>
     </div>
 
     <div class="h84-set-pane" data-spane="innerlife" hidden>
       <div class="h84-set-checks">
         <label class="h84-check"><input type="checkbox" data-il-enabled ${ilSnap.enabled ? 'checked' : ''}> <span data-i18n="settings.ilAuto"></span></label>
+        <label class="h84-check"><input type="checkbox" data-il-bg-model ${ilSnap.allowBackgroundModel ? 'checked' : ''}> <span data-i18n="innerlife.allowBgModel"></span></label>
         <label class="h84-check"><input type="checkbox" data-il-dnd ${ilSnap.dnd ? 'checked' : ''}> <span data-i18n="settings.ilDnd"></span></label>
       </div>
       <div class="h84-sidecar-cfg">
@@ -111,52 +136,135 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
   `
 
   const formBox = root.querySelector('[data-set-model-form]')
+  const ilFormBox = root.querySelector('[data-il-model-form]')
+  const ilFollowEl = root.querySelector('[data-il-follow]')
   for (const key of ['baseUrl', 'apiKey', 'model', 'proxyUrl']) {
     const el = formBox.querySelector(`[data-mfield="${key}"]`)
     if (el) el.value = cfg[key] || ''
+    const ilEl = ilFormBox.querySelector(`[data-il-field="${key}"]`)
+    if (ilEl) ilEl.value = ilMc[key] || ''
   }
 
   const testStatusEl = root.querySelector('[data-test-status]')
   const providerSel = formBox.querySelector('[data-mfield="provider"]')
+  const ilProviderSel = ilFormBox.querySelector('[data-il-field="provider"]')
+
+  function selectTab(nextTab) {
+    if (!['general', 'model', 'innerlife'].includes(nextTab)) return
+    activeTab = nextTab
+    for (const b of root.querySelectorAll('[data-stab]')) b.classList.toggle('is-active', b.dataset.stab === activeTab)
+    for (const p of root.querySelectorAll('[data-spane]')) p.hidden = p.dataset.spane !== activeTab
+  }
+
   function setLanguage(next) {
     lang = next
     for (const el of root.querySelectorAll('[data-i18n]')) {
       const [section, key] = el.dataset.i18n.split('.')
       el.textContent = t(lang, section, key)
     }
-    for (const option of providerSel.options) {
-      option.textContent = LLM_PROVIDERS[option.value].label[lang]
+    for (const sel of [providerSel, ilProviderSel]) {
+      for (const option of sel.options) {
+        option.textContent = LLM_PROVIDERS[option.value].label[lang]
+      }
     }
-    formBox.querySelector('[data-mfield="proxyUrl"]').placeholder = t(lang, 'miniDsh', 'proxyPlaceholder')
+    const proxyPh = t(lang, 'miniDsh', 'proxyPlaceholder')
+    formBox.querySelector('[data-mfield="proxyUrl"]').placeholder = proxyPh
+    ilFormBox.querySelector('[data-il-field="proxyUrl"]').placeholder = proxyPh
     for (const button of root.querySelectorAll('[data-set-lang]')) {
       button.classList.toggle('is-active', button.dataset.setLang === lang)
     }
   }
 
+  selectTab(activeTab)
   setLanguage(lang)
-  const unsubscribe = prefs.subscribe((key, incoming) => {
+
+  const unsubscribePrefs = prefs.subscribe((key, incoming) => {
     if (key === CONFIG_KEY && incoming && typeof incoming === 'object') {
       syncSidecarForm(formBox, 'data-mfield', cfg, incoming)
     }
   })
 
-  providerSel?.addEventListener('change', () => {
-    const preset = LLM_PROVIDERS[providerSel.value]
-    if (!preset) return
-    formBox.querySelector('[data-mfield="protocol"]').value = preset.protocol
-    formBox.querySelector('[data-mfield="baseUrl"]').value = preset.baseUrl
-    formBox.querySelector('[data-mfield="model"]').value = preset.defaultModel
+  const unsubscribeIl = innerLife.subscribe(snap => {
+    const enEl = root.querySelector('[data-il-enabled]')
+    const bgEl = root.querySelector('[data-il-bg-model]')
+    const dndEl = root.querySelector('[data-il-dnd]')
+    if (enEl) enEl.checked = snap.enabled
+    if (bgEl) bgEl.checked = Boolean(snap.allowBackgroundModel)
+    if (dndEl) dndEl.checked = Boolean(snap.dnd)
+    if (ilFollowEl) {
+      ilFollowEl.checked = snap.followSidecar
+      ilFormBox.hidden = snap.followSidecar
+    }
   })
 
-  function readModelForm() {
+  function wireProviderPreset(sel, box, attr) {
+    sel?.addEventListener('change', () => {
+      const preset = LLM_PROVIDERS[sel.value]
+      if (!preset) return
+      box.querySelector(`[${attr}="protocol"]`).value = preset.protocol
+      box.querySelector(`[${attr}="baseUrl"]`).value = preset.baseUrl
+      box.querySelector(`[${attr}="model"]`).value = preset.defaultModel
+    })
+  }
+  wireProviderPreset(providerSel, formBox, 'data-mfield')
+  wireProviderPreset(ilProviderSel, ilFormBox, 'data-il-field')
+
+  function readForm(box, attr) {
     const next = { ...DEFAULT_SIDECAR_CONFIG }
     for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-      const el = formBox.querySelector(`[data-mfield="${key}"]`)
+      const el = box.querySelector(`[${attr}="${key}"]`)
       if (el) next[key] = el.value.trim()
     }
     next.protocol = resolveProtocol(next)
     return next
   }
+
+  function extractAssistantTestText(msg) {
+    if (!msg || (msg.role && msg.role !== 'assistant')) return ''
+    if (typeof msg.content === 'string' && msg.content.trim()) {
+      return msg.content.trim()
+    }
+    if (Array.isArray(msg.content)) {
+      const joined = msg.content
+        .map(part => (typeof part === 'string' ? part : (part?.text || '')))
+        .join('')
+        .trim()
+      if (joined) return joined
+    }
+    const reasoning = typeof msg.reasoning_content === 'string'
+      ? msg.reasoning_content.trim()
+      : (typeof msg.reasoning === 'string' ? msg.reasoning.trim() : '')
+    if (reasoning) return `reasoning: ${reasoning}`
+    return ''
+  }
+
+  async function runConnectionTest(config) {
+    testStatusEl.textContent = tr('testing')
+    try {
+      const { msg } = await requestChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'Reply OK.' }],
+        temperature: 0,
+        maxTokens: 128,
+        stream: false,
+        fetchImpl: fetchImpl || win.fetch?.bind(win) || globalThis.fetch,
+      })
+      const reply = extractAssistantTestText(msg)
+      if (!reply) {
+        throw new Error(lang === 'en' ? 'The API returned no assistant text.' : '接口未返回有效的助手文本。')
+      }
+      testStatusEl.textContent = `${tr('testOk')} (${reply.slice(0, 40)})`
+    } catch (err) {
+      testStatusEl.textContent = `ERR: ${err?.message || err}`
+    }
+  }
+
+  ilFollowEl?.addEventListener('change', () => {
+    sound.click(win)
+    const follow = ilFollowEl.checked
+    ilFormBox.hidden = follow
+    innerLife.setModelConfig({ followSidecar: follow })
+  })
 
   root.querySelector('[data-set-sound]')?.addEventListener('change', e => {
     desktopApi?.applySound?.(e.target.checked)
@@ -173,9 +281,7 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
     const tab = e.target.closest('[data-stab]')
     if (tab) {
       sound.click(win)
-      activeTab = tab.dataset.stab
-      for (const b of root.querySelectorAll('[data-stab]')) b.classList.toggle('is-active', b.dataset.stab === activeTab)
-      for (const p of root.querySelectorAll('[data-spane]')) p.hidden = p.dataset.spane !== activeTab
+      selectTab(tab.dataset.stab)
       return
     }
 
@@ -212,32 +318,21 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
       desktopApi?.resetPosition?.()
       notify?.(tr('resetDone'))
     } else if (act === 'save-model') {
-      const next = readModelForm()
+      const next = readForm(formBox, 'data-mfield')
       prefs.set(CONFIG_KEY, next)
       notify?.(tr('saved'))
     } else if (act === 'test-model') {
-      const next = readModelForm()
-      testStatusEl.textContent = tr('testing')
-      try {
-        const { msg } = await requestChatCompletion({
-          config: next,
-          messages: [{ role: 'user', content: 'Reply OK.' }],
-          temperature: 0,
-          maxTokens: 16,
-          stream: false,
-          fetchImpl: fetchImpl || win.fetch?.bind(win) || globalThis.fetch,
-        })
-        const reply = typeof msg?.content === 'string' ? msg.content.trim() : ''
-        if (!reply || (msg.role && msg.role !== 'assistant')) {
-          throw new Error(lang === 'en' ? 'The API returned no assistant text.' : '接口未返回有效的助手文本。')
-        }
-        testStatusEl.textContent = `${tr('testOk')} (${reply.slice(0, 40)})`
-      } catch (err) {
-        testStatusEl.textContent = `ERR: ${err?.message || err}`
-      }
+      await runConnectionTest(readForm(formBox, 'data-mfield'))
+    } else if (act === 'save-il-model') {
+      const next = readForm(ilFormBox, 'data-il-field')
+      innerLife.setModelConfig({ followSidecar: false, ...next })
+      notify?.(t(lang, 'innerlife', 'savedModel'))
+    } else if (act === 'test-il-model') {
+      await runConnectionTest(readForm(ilFormBox, 'data-il-field'))
     } else if (act === 'save-il') {
       innerLife.setConfig({
         enabled: root.querySelector('[data-il-enabled]').checked,
+        allowBackgroundModel: root.querySelector('[data-il-bg-model]').checked,
         dnd: root.querySelector('[data-il-dnd]').checked,
         persona: root.querySelector('[data-il-persona]').value,
         cooldownMinutes: Number(root.querySelector('[data-il-cooldown]').value) || 8,
@@ -246,5 +341,13 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
     }
   })
 
-  return { element: root, setLanguage, destroy: unsubscribe }
+  return {
+    element: root,
+    setLanguage,
+    selectTab,
+    destroy() {
+      unsubscribePrefs()
+      unsubscribeIl()
+    },
+  }
 }

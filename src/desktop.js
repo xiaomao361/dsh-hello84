@@ -13,6 +13,9 @@ import { createInnerLifeEngine } from './innerlife.js'
 import { renderInnerLifeApp } from './apps/innerlife-app.js'
 import { renderTerminal } from './apps/terminal.js'
 import { renderSettingsApp } from './apps/settings-app.js'
+import { createScrapbookStore, renderScrapbookApp } from './apps/scrapbook.js'
+import { renderCalculatorApp } from './apps/calculator.js'
+import { renderDevKitApp } from './apps/devkit.js'
 
 const SCREEN_MODES = [
   { id: 'classic', label: 'Classic 1-bit' },
@@ -30,23 +33,27 @@ const STATUS_META = {
   error: { icon: 'sadMac', label: '0F0064', face: 'error' },
 }
 
-const IDLE_SCENES = ['happy', 'coffee', 'toaster', 'nap', 'stars', 'clock']
+const IDLE_SCENES = ['happy', 'coffee', 'toaster', 'stars', 'clock', 'nap']
 
 const APPS = [
-  { id: 'mini-dsh', title: 'Mini DSH', icon: 'miniDsh', width: 372, height: 282 },
+  { id: 'mini-dsh', title: 'Mini DSH', icon: 'miniDsh', width: 396, height: 308 },
   { id: 'innerlife', title: 'InnerLife', icon: 'innerlife', width: 368, height: 282 },
   { id: 'terminal', title: 'Terminal', icon: 'terminal', width: 376, height: 266 },
+  { id: 'devkit', title: 'DevKit', icon: 'devkit', width: 376, height: 286 },
+  { id: 'settings', title: 'Control Panel', icon: 'gear', width: 356, height: 292 },
   { id: 'notepad', title: 'Note Pad', icon: 'notepad', width: 312, height: 242 },
+  { id: 'scrapbook', title: 'Scrapbook', icon: 'scrapbook', width: 356, height: 282 },
   { id: 'floppy', title: 'Floppy', icon: 'floppy', width: 360, height: 270 },
   { id: 'alarm', title: 'Alarm', icon: 'alarm', width: 302, height: 244 },
   { id: 'macpaint', title: 'MacPaint', icon: 'macpaint', width: 356, height: 260 },
   { id: 'minesweeper', title: 'Mines', icon: 'minesweeper', width: 252, height: 276 },
-  { id: 'settings', title: 'Control Panel', icon: 'gear', width: 356, height: 292 },
+  { id: 'calculator', title: 'Calc', icon: 'calculator', width: 236, height: 292 },
 ]
 
-export function mountHello84(win, bridge, cssText) {
+export function mountHello84(win, bridge, cssText, options = {}) {
   const doc = win.document
   const prefs = getPrefs(win)
+  const fetchImpl = options.fetchImpl || bridge?.getFetchImpl?.() || null
 
   const host = doc.createElement('div')
   host.id = 'dsh-hello84-host'
@@ -78,11 +85,13 @@ export function mountHello84(win, bridge, cssText) {
   const openWindows = new Map()
 
   const noteStore = createNotePadStore(win)
+  const scrapbookStore = createScrapbookStore(win)
   const alarmStore = createAlarmStore(win, bridge, (msg, kind) => {
     showAlertBanner(msg, kind)
   })
   const innerLife = createInnerLifeEngine(win, bridge, {
     noteStore,
+    fetchImpl,
     onProactiveShare(candidate) {
       showThoughtBubble(candidate)
     },
@@ -257,8 +266,8 @@ export function mountHello84(win, bridge, cssText) {
 
   function showAlertBanner(message, kind = 'waiting') {
     const isError = kind === 'error'
-    alertIconEl.replaceChildren(pixelIcon(doc, isError ? 'sadMac' : 'happyMac', 30))
-    alertTitleEl.textContent = isError ? 'Sad Mac · 异常提醒' : 'Happy Mac · 宿主提醒'
+    alertIconEl.replaceChildren(pixelIcon(doc, isError ? 'sadMac' : 'happyMac', 36))
+    alertTitleEl.textContent = isError ? tr('alertError') : tr('alertHappy')
     alertMsgEl.textContent = message
     alertEl.hidden = false
     if (!expanded) {
@@ -344,17 +353,17 @@ export function mountHello84(win, bridge, cssText) {
     miniWrap.classList.remove('is-alerting')
   })
 
-  function applyScreenMode(next) {
-    screenMode = next
-    prefs.set('screenMode', screenMode)
+  function applyScreenMode(next, { persist = true } = {}) {
+    screenMode = SCREEN_MODES.some(m => m.id === next) ? next : 'classic'
+    if (persist) prefs.set('screenMode', screenMode)
     stage.dataset.screenMode = screenMode
     const meta = SCREEN_MODES.find(m => m.id === screenMode) || SCREEN_MODES[0]
     modeLabelEl.textContent = meta.label
   }
 
-  function applySound(next) {
+  function applySound(next, { persist = true } = {}) {
     soundOn = Boolean(next)
-    prefs.set('sound', soundOn)
+    if (persist) prefs.set('sound', soundOn)
     soundHwBtn.replaceChildren(pixelIcon(doc, soundOn ? 'soundOn' : 'soundOff', 12))
     soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
   }
@@ -459,16 +468,16 @@ export function mountHello84(win, bridge, cssText) {
     if (status === 'idle') {
       const scene = IDLE_SCENES[idleSceneIndex]
       if (scene === 'coffee') {
-        miniGlyphEl.replaceChildren(pixelIcon(doc, 'coffee', 22))
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'coffee', 28))
         miniTextEl.textContent = 'COFFEE'
       } else if (scene === 'nap') {
-        miniGlyphEl.replaceChildren(pixelIcon(doc, 'zzz', 22))
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'zzz', 28))
         miniTextEl.textContent = 'ZZZ…'
       } else if (scene === 'toaster') {
-        miniGlyphEl.replaceChildren(pixelIcon(doc, 'toaster', 22))
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'toaster', 28))
         miniTextEl.textContent = 'TOAST'
       } else if (scene === 'stars') {
-        miniGlyphEl.replaceChildren(pixelIcon(doc, 'stars', 22))
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'stars', 28))
         miniTextEl.textContent = '1984'
       } else if (scene === 'clock') {
         miniGlyphEl.replaceChildren()
@@ -478,7 +487,7 @@ export function mountHello84(win, bridge, cssText) {
         miniGlyphEl.append(clk)
         miniTextEl.textContent = 'READY'
       } else {
-        miniGlyphEl.replaceChildren(pixelIcon(doc, 'happyMac', 22))
+        miniGlyphEl.replaceChildren(pixelIcon(doc, 'happyMac', 28))
         miniTextEl.textContent = 'IDLE'
       }
     } else if (status === 'working') {
@@ -489,7 +498,7 @@ export function mountHello84(win, bridge, cssText) {
       miniGlyphEl.append(bars)
       miniTextEl.textContent = 'WRITE'
     } else {
-      miniGlyphEl.replaceChildren(pixelIcon(doc, meta.icon, 22))
+      miniGlyphEl.replaceChildren(pixelIcon(doc, meta.icon, 28))
       miniTextEl.textContent = meta.label
     }
   }
@@ -550,13 +559,16 @@ export function mountHello84(win, bridge, cssText) {
     }
   }
 
-  function openApp(appId) {
+  function openApp(appId, appOpts = {}) {
     const def = APPS.find(a => a.id === appId)
     if (!def) return
     if (openWindows.has(appId)) {
       const existing = openWindows.get(appId)
       existing.el.hidden = false
       focusWindow(existing.el)
+      if (appId === 'settings' && appOpts?.tab) {
+        existing.api?.selectTab?.(appOpts.tab)
+      }
       return
     }
     sound.click(win)
@@ -584,8 +596,11 @@ export function mountHello84(win, bridge, cssText) {
       win,
       bridge,
       noteStore,
+      scrapbookStore,
       alarmStore,
       innerLife,
+      fetchImpl,
+      initialTab: appOpts?.tab,
       openSidecarWithPrompt,
       desktopApi: { openApp, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
       getScreenMode: () => screenMode,
@@ -594,11 +609,14 @@ export function mountHello84(win, bridge, cssText) {
     if (appId === 'mini-dsh') instance = renderMiniDsh(doc, ctxArgs)
     else if (appId === 'innerlife') instance = renderInnerLifeApp(doc, ctxArgs)
     else if (appId === 'terminal') instance = renderTerminal(doc, ctxArgs)
+    else if (appId === 'devkit') instance = renderDevKitApp(doc, ctxArgs)
     else if (appId === 'notepad') instance = renderNotePad(doc, ctxArgs)
+    else if (appId === 'scrapbook') instance = renderScrapbookApp(doc, ctxArgs)
     else if (appId === 'floppy') instance = renderFloppyDisk(doc, ctxArgs)
     else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
     else if (appId === 'macpaint') instance = renderMacPaint(doc, ctxArgs)
     else if (appId === 'minesweeper') instance = renderMinesweeper(doc, ctxArgs)
+    else if (appId === 'calculator') instance = renderCalculatorApp(doc, ctxArgs)
     else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
 
     if (instance?.element) body.append(instance.element)
@@ -657,7 +675,7 @@ export function mountHello84(win, bridge, cssText) {
     btn.dataset.openApp = app.id
     const glyph = doc.createElement('span')
     glyph.className = 'h84-desk-glyph'
-    glyph.append(pixelIcon(doc, app.icon, 20))
+    glyph.append(pixelIcon(doc, app.icon, 32))
     const label = doc.createElement('span')
     label.className = 'h84-desk-label'
     label.textContent = app.title
@@ -966,12 +984,22 @@ export function mountHello84(win, bridge, cssText) {
   const clockTimer = win.setInterval(tickClock, 15000)
 
   // --- Init ---
-  applyScreenMode(screenMode)
-  applySound(soundOn)
+  applyScreenMode(screenMode, { persist: false })
+  applySound(soundOn, { persist: false })
+  applyStaticLabels()
   applyDocked(docked)
   clampToViewport()
   applyHostStatus(bridge.getSnapshot())
   const unsubBridge = bridge.subscribe(applyHostStatus)
+  const unsubPrefs = prefs.subscribe((key, val) => {
+    if (key === 'screenMode' && val && val !== screenMode) {
+      applyScreenMode(val, { persist: false })
+    } else if (key === 'sound' && typeof val === 'boolean' && val !== soundOn) {
+      applySound(val, { persist: false })
+    } else if (key === 'lang' && val && normalizeLang(val) !== lang) {
+      applyLang(val, { persist: false })
+    }
+  })
 
   return {
     host,
@@ -985,6 +1013,7 @@ export function mountHello84(win, bridge, cssText) {
     applyLang,
     petMac,
     getScreenMode: () => screenMode,
+    getLang: () => lang,
     clampToViewport,
     destroy() {
       ambient.stop(win)
@@ -998,8 +1027,11 @@ export function mountHello84(win, bridge, cssText) {
       doc.removeEventListener('pointerdown', onGlobalPointerDown)
       unsubBridge()
       unsubInnerLife()
+      unsubPrefs()
       innerLife.destroy()
       alarmStore.destroy()
+      noteStore.destroy?.()
+      scrapbookStore.destroy?.()
       for (const id of [...openWindows.keys()]) closeApp(id)
       host.remove()
     },

@@ -1,5 +1,6 @@
 import { getPrefs } from '../prefs.js'
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 
 const STORAGE_KEY = 'notepad.v1'
 const MAX_PAGES = 16
@@ -88,6 +89,17 @@ export function createNotePadStore(win) {
     return addPage(entry)
   }
 
+  const unsubPrefs = prefs.subscribe((key, val) => {
+    if (key !== STORAGE_KEY || !val || typeof val !== 'object') return
+    const next = load()
+    if (JSON.stringify(next) === JSON.stringify(state)) return
+    state = next
+    const snap = getSnapshot()
+    for (const fn of listeners) {
+      try { fn(snap) } catch {}
+    }
+  })
+
   return {
     getSnapshot,
     setPageText,
@@ -100,31 +112,37 @@ export function createNotePadStore(win) {
       listeners.add(fn)
       return () => listeners.delete(fn)
     },
+    destroy() {
+      unsubPrefs()
+      listeners.clear()
+    },
   }
 }
 
 export function renderNotePad(doc, { win, bridge, noteStore, notify }) {
+  const lang = getLang(win)
+  const tr = key => t(lang, 'notepad', key)
   const root = doc.createElement('div')
   root.className = 'h84-notepad'
 
   const toolbar = doc.createElement('div')
   toolbar.className = 'h84-app-bar'
   toolbar.innerHTML = `
-    <button type="button" class="h84-btn" data-act="inject" title="将当前页写入外部 DSH 输入框">注入外部输入框</button>
-    <button type="button" class="h84-btn" data-act="copy">复制</button>
-    <button type="button" class="h84-btn" data-act="add">+ 新页</button>
-    <button type="button" class="h84-btn" data-act="clear">清空</button>
+    <button type="button" class="h84-btn" data-act="inject" title="${tr('inject')}">${tr('inject')}</button>
+    <button type="button" class="h84-btn" data-act="copy">${tr('copy')}</button>
+    <button type="button" class="h84-btn" data-act="add">${tr('add')}</button>
+    <button type="button" class="h84-btn" data-act="clear">${tr('clear')}</button>
   `
 
   const area = doc.createElement('textarea')
   area.className = 'h84-notepad-area'
-  area.placeholder = '在此写下便签…'
-  area.setAttribute('aria-label', '便签正文')
+  area.placeholder = tr('placeholder')
+  area.setAttribute('aria-label', tr('placeholder'))
 
   const footer = doc.createElement('div')
   footer.className = 'h84-notepad-footer'
   footer.innerHTML = `
-    <button type="button" class="h84-dogear" data-act="next" title="点击折角翻到下一页" aria-label="翻到下一页"></button>
+    <button type="button" class="h84-dogear" data-act="next" title="${tr('turnPage')}" aria-label="${tr('turnPage')}"></button>
     <div class="h84-notepad-nav">
       <button type="button" class="h84-btn-sm" data-act="prev">◀</button>
       <span class="h84-notepad-page">1 / 4</span>
@@ -161,18 +179,18 @@ export function renderNotePad(doc, { win, bridge, noteStore, notify }) {
     else if (act === 'clear') noteStore.setPageText('')
     else if (act === 'copy') {
       const text = area.value.trim()
-      if (!text) return notify?.('当前便签为空')
+      if (!text) return notify?.(tr('empty'))
       try {
         await win.navigator.clipboard.writeText(text)
-        notify?.('便签已复制到剪贴板')
+        notify?.(tr('copied'))
       } catch {
-        notify?.('剪贴板不可用')
+        notify?.(tr('noClip'))
       }
     } else if (act === 'inject') {
       const text = area.value.trim()
-      if (!text) return notify?.('当前便签为空')
+      if (!text) return notify?.(tr('empty'))
       const ok = bridge.fillHostDraft(text, { replace: false })
-      notify?.(ok ? '已注入外部 DSH 输入框' : '未找到外部 DSH 输入框')
+      notify?.(ok ? tr('injected') : tr('noInput'))
     }
   })
 

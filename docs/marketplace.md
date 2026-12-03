@@ -2,7 +2,7 @@
 
 **Hello '84（你好 84）** 在 DeepSeek Harness 窗口角落放置一台 1984 Macintosh。它用像素表情显示宿主任务状态，展开后可用 Mini DSH 聊天、查看 InnerLife 思绪、记便签，或将已加载的会话导出为 Markdown 和 PNG。桌面还内置终端、闹钟、MacPaint Lite 与扫雷。
 
-0.4.0 新增支持中英文切换的控制面板，可选择屏幕模式、雨声、磁带声或 CRT 环境音。Mini DSH 和 InnerLife 支持 OpenAI Chat Completions 与 Anthropic Messages 接口，InnerLife 也可使用独立模型。右击小 Mac 可以摸摸它，闹钟提供 60 秒呼吸练习。
+0.5.0 新增 DevKit、Scrapbook 和 Calculator。Terminal 2.0 支持虚拟文件、管道和重定向，Mini DSH 可筛选和预览宿主会话。InnerLife 的后台模型调用默认关闭，可在控制面板开启。
 
 | 项目 | 内容 |
 | --- | --- |

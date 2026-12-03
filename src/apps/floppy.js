@@ -1,7 +1,8 @@
 import { sanitizePaths } from '../host-bridge.js'
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 
-export function formatConversationMarkdown(messages, { title = '', sanitize = true } = {}) {
+export function formatConversationMarkdown(messages, { title = '', sanitize = true, lang = 'zh' } = {}) {
   if (!Array.isArray(messages) || !messages.length) return ''
   const clean = text => (sanitize ? sanitizePaths(text) : String(text || ''))
   const lines = []
@@ -9,7 +10,10 @@ export function formatConversationMarkdown(messages, { title = '', sanitize = tr
   for (const msg of messages) {
     const body = clean(msg.text).trim()
     if (!body) continue
-    lines.push(`## ${msg.role === 'user' ? '用户' : '助手'}`, '', body, '')
+    const roleLabel = msg.role === 'user'
+      ? (lang === 'en' ? 'User' : '用户')
+      : (lang === 'en' ? 'Assistant' : '助手')
+    lines.push(`## ${roleLabel}`, '', body, '')
   }
   return lines.join('\n').trim()
 }
@@ -166,29 +170,31 @@ export function renderRetroCardToCanvas(
 }
 
 export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
+  const lang = getLang(win)
+  const tr = key => t(lang, 'floppy', key)
   const root = doc.createElement('div')
   root.className = 'h84-floppy'
   root.innerHTML = `
     <div class="h84-floppy-head">
-      <div class="h84-floppy-meta">当前会话：<strong data-meta-title>-</strong>（<span data-meta-count>0</span> 条消息）</div>
+      <div class="h84-floppy-meta">${tr('sessionLabel')}<strong data-meta-title>-</strong>（<span data-meta-count>0</span>${tr('msgCountUnit')}）</div>
       <div class="h84-app-bar">
-        <label class="h84-check"><input type="checkbox" data-sanitize checked> 脱敏路径与密钥</label>
-        <select class="h84-select" data-range aria-label="导出范围">
-          <option value="2">最近 2 条</option>
-          <option value="6">最近 6 条</option>
-          <option value="12" selected>最近 12 条</option>
-          <option value="0">全部消息</option>
+        <label class="h84-check"><input type="checkbox" data-sanitize checked> ${tr('sanitizeLabel')}</label>
+        <select class="h84-select" data-range aria-label="Export range">
+          <option value="2">${tr('range2')}</option>
+          <option value="6">${tr('range6')}</option>
+          <option value="12" selected>${tr('range12')}</option>
+          <option value="0">${tr('rangeAll')}</option>
         </select>
       </div>
     </div>
     <div class="h84-app-bar">
-      <button type="button" class="h84-btn" data-act="copy-md">复制 Markdown</button>
-      <button type="button" class="h84-btn" data-act="dl-md">下载 .md</button>
-      <button type="button" class="h84-btn" data-act="render-png">生成复古长图</button>
-      <button type="button" class="h84-btn" data-act="dl-png" disabled>保存 PNG</button>
+      <button type="button" class="h84-btn" data-act="copy-md">${tr('copyMd')}</button>
+      <button type="button" class="h84-btn" data-act="dl-md">${tr('dlMd')}</button>
+      <button type="button" class="h84-btn" data-act="render-png">${tr('renderPng')}</button>
+      <button type="button" class="h84-btn" data-act="dl-png" disabled>${tr('dlPng')}</button>
     </div>
     <div class="h84-floppy-preview">
-      <div class="h84-floppy-empty">点击「生成复古长图」预览 1984 Macintosh 分享卡片</div>
+      <div class="h84-floppy-empty">${tr('emptyPreview')}</div>
       <canvas class="h84-floppy-canvas" hidden></canvas>
     </div>
   `
@@ -209,7 +215,7 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
   function refreshMeta() {
     const snap = bridge.getSnapshot()
     const msgs = bridge.getConversationMessages()
-    titleEl.textContent = snap.sessionTitle || '当前对话'
+    titleEl.textContent = snap.sessionTitle || (lang === 'en' ? 'Current Chat' : '当前对话')
     countEl.textContent = String(msgs.length)
   }
 
@@ -226,22 +232,22 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
     const title = snap.sessionTitle || 'DSH-Session'
 
     if (!msgs.length) {
-      notify?.('当前会话还没有可导出的消息')
+      notify?.(tr('noMsgs'))
       return
     }
 
     if (act === 'copy-md') {
       sound.floppy(win)
-      const md = formatConversationMarkdown(msgs, { title, sanitize })
+      const md = formatConversationMarkdown(msgs, { title, sanitize, lang })
       try {
         await win.navigator.clipboard.writeText(md)
-        notify?.('Markdown 已写入剪贴板')
+        notify?.(tr('copiedMd'))
       } catch {
-        notify?.('剪贴板不可用，请改用下载 .md')
+        notify?.(tr('noClip'))
       }
     } else if (act === 'dl-md') {
       sound.floppy(win)
-      const md = formatConversationMarkdown(msgs, { title, sanitize })
+      const md = formatConversationMarkdown(msgs, { title, sanitize, lang })
       const blob = new win.Blob([md + '\n'], { type: 'text/markdown;charset=utf-8' })
       const url = win.URL.createObjectURL(blob)
       const a = doc.createElement('a')
@@ -249,7 +255,7 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
       a.download = `hello84-${Date.now()}.md`
       a.click()
       win.setTimeout(() => win.URL.revokeObjectURL(url), 1000)
-      notify?.('已导出 Markdown 到软盘')
+      notify?.(tr('exportedMd'))
     } else if (act === 'render-png') {
       sound.floppy(win)
       renderRetroCardToCanvas(canvas, {
@@ -263,7 +269,7 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
       canvas.hidden = false
       emptyEl.hidden = true
       dlPngBtn.disabled = false
-      notify?.('复古长图已渲染')
+      notify?.(tr('renderedPng'))
     } else if (act === 'dl-png') {
       sound.floppy(win)
       const url = canvas.toDataURL('image/png')
@@ -271,7 +277,7 @@ export function renderFloppyDisk(doc, { win, bridge, getScreenMode, notify }) {
       a.href = url
       a.download = `hello84-card-${Date.now()}.png`
       a.click()
-      notify?.('复古长图 PNG 已保存')
+      notify?.(tr('savedPng'))
     }
   })
 

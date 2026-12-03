@@ -1,4 +1,5 @@
 import { sound } from '../sound.js'
+import { getLang, t } from '../i18n.js'
 
 export function createMinesweeperGame(rows = 9, cols = 9, mineCount = 10, rng = Math.random) {
   let board = []
@@ -117,6 +118,8 @@ export function createMinesweeperGame(rows = 9, cols = 9, mineCount = 10, rng = 
 }
 
 export function renderMinesweeper(doc, { win, notify }) {
+  const lang = getLang(win)
+  const tr = (key, ...args) => t(lang, 'minesweeper', key, ...args)
   const game = createMinesweeperGame(9, 9, 10)
   const root = doc.createElement('div')
   root.className = 'h84-mine'
@@ -127,7 +130,7 @@ export function renderMinesweeper(doc, { win, notify }) {
       <span class="h84-mine-counter" data-time>000</span>
     </div>
     <div class="h84-mine-grid" data-grid></div>
-    <div class="h84-mine-hint">左键翻开 · 右键插旗</div>
+    <div class="h84-mine-hint">${tr('hint')}</div>
   `
 
   const leftEl = root.querySelector('[data-left]')
@@ -182,10 +185,10 @@ export function renderMinesweeper(doc, { win, notify }) {
     if (next === 'playing') ensureTimer()
     if (next === 'lost' && prev !== 'lost') {
       sound.sad(win)
-      notify?.('踩雷了！点笑脸重开')
+      notify?.(tr('lost'))
     } else if (next === 'won' && prev !== 'won') {
       sound.happy(win)
-      notify?.(`扫雷通关！用时 ${seconds}s`)
+      notify?.(tr('won', seconds))
     }
     draw()
   })

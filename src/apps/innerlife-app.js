@@ -1,15 +1,9 @@
 import { sound } from '../sound.js'
 import { getLang, t } from '../i18n.js'
-import { LLM_PROVIDERS } from '../llm-client.js'
 
-export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, openSidecarWithPrompt, notify }) {
+export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, desktopApi, openSidecarWithPrompt, notify }) {
   const lang = getLang(win)
   const tr = (key, ...args) => t(lang, 'innerlife', key, ...args)
-  const mtr = (key, ...args) => t(lang, 'miniDsh', key, ...args)
-
-  const providerOptions = Object.values(LLM_PROVIDERS)
-    .map(p => `<option value="${p.id}">${p.label[lang] || p.label.zh}</option>`)
-    .join('')
 
   const root = doc.createElement('div')
   root.className = 'h84-innerlife'
@@ -26,22 +20,11 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
           <option value="playful">${tr('personaPlayful')}</option>
         </select>
         <button type="button" class="h84-btn" data-act="tick">${tr('tickNow')}</button>
-        <button type="button" class="h84-btn" data-act="toggle-cfg">${tr('cfgBtn')}</button>
+        <button type="button" class="h84-btn" data-act="open-model-settings">${tr('cfgBtn')}</button>
       </div>
-    </div>
-    <div class="h84-sidecar-cfg" data-il-cfg hidden>
-      <label class="h84-check"><input type="checkbox" data-il-follow> ${tr('followSidecar')}</label>
-      <div data-il-fields>
-        <label>${mtr('providerLabel')}<select data-il-field="provider">${providerOptions}</select></label>
-        <label>${mtr('protocolLabel')}<select data-il-field="protocol">
-          <option value="openai">${mtr('protoOpenai')}</option>
-          <option value="anthropic">${mtr('protoAnthropic')}</option>
-        </select></label>
-        <label>${mtr('baseUrlLabel')}<input type="text" data-il-field="baseUrl"></label>
-        <label>${mtr('apiKeyLabel')}<input type="password" data-il-field="apiKey" placeholder="sk-..."></label>
-        <label>${mtr('modelLabel')}<input type="text" data-il-field="model"></label>
-        <label>${mtr('proxyLabel')}<input type="text" data-il-field="proxyUrl" placeholder="${mtr('proxyPlaceholder')}"></label>
-        <button type="button" class="h84-btn" data-act="save-cfg">${tr('saveModel')}</button>
+      <div class="h84-il-privacy">
+        <label class="h84-check"><input type="checkbox" data-bg-model> ${tr('allowBgModel')}</label>
+        <div class="h84-il-privacy-note">${tr('allowBgModelNote')}</div>
       </div>
     </div>
     <div class="h84-tabs">
@@ -54,29 +37,15 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
 
   const statusEl = root.querySelector('[data-status]')
   const enabledEl = root.querySelector('[data-enabled]')
+  const bgModelEl = root.querySelector('[data-bg-model]')
   const dndEl = root.querySelector('[data-dnd]')
   const personaEl = root.querySelector('[data-persona]')
   const tickBtn = root.querySelector('[data-act="tick"]')
-  const cfgBox = root.querySelector('[data-il-cfg]')
-  const followEl = root.querySelector('[data-il-follow]')
-  const fieldsBox = root.querySelector('[data-il-fields]')
-  const providerSel = root.querySelector('[data-il-field="provider"]')
   const pcountEl = root.querySelector('[data-pcount]')
   const pendingPane = root.querySelector('[data-pane="pending"]')
   const logPane = root.querySelector('[data-pane="log"]')
 
   let activeTab = 'pending'
-  let showCfg = false
-
-  function syncConfigFields(snap) {
-    followEl.checked = snap.followSidecar
-    fieldsBox.hidden = snap.followSidecar
-    const mc = snap.modelConfig || {}
-    for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-      const el = cfgBox.querySelector(`[data-il-field="${key}"]`)
-      if (el) el.value = mc[key] || ''
-    }
-  }
 
   function render() {
     const snap = innerLife.getSnapshot()
@@ -84,28 +53,34 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       statusEl.textContent = tr('busyText')
     } else {
       const protoTag = snap.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI'
-      const modeDesc = snap.hasApiKey
-        ? `${snap.modelName} (${protoTag})`
-        : (lang === 'en' ? 'Zero-Key' : '零配置启发')
+      let modeDesc = lang === 'en' ? 'Zero-Key' : '零配置启发'
+      if (snap.hasApiKey) {
+        if (snap.allowBackgroundModel && !snap.dnd) {
+          modeDesc = `${snap.modelName} (${protoTag})`
+        } else if (snap.allowBackgroundModel && snap.dnd) {
+          modeDesc = lang === 'en' ? 'DND · Local Only' : '安静 · 仅本地'
+        } else {
+          modeDesc = lang === 'en' ? 'Local Auto · Manual AI' : '本地自动 · 手动可用模型'
+        }
+      }
       statusEl.textContent = lang === 'en'
         ? `InnerLife · ${modeDesc} · Pool ${snap.pending.length}/8 · Inbox ${snap.inboxCount}`
         : `InnerLife · ${modeDesc} · 池 ${snap.pending.length}/8 · 待消化 ${snap.inboxCount}`
     }
     enabledEl.checked = snap.enabled
+    bgModelEl.checked = Boolean(snap.allowBackgroundModel)
     dndEl.checked = snap.dnd
     personaEl.value = snap.persona
     tickBtn.disabled = snap.busy
     pcountEl.textContent = String(snap.pending.length)
 
-    if (!showCfg) {
-      syncConfigFields(snap)
-    }
-
     pendingPane.replaceChildren()
     if (!snap.pending.length) {
       const empty = doc.createElement('div')
       empty.className = 'h84-empty'
-      empty.textContent = snap.hasApiKey ? tr('emptyPendingKey') : tr('emptyPendingZero')
+      empty.textContent = !snap.hasApiKey
+        ? tr('emptyPendingZero')
+        : (snap.allowBackgroundModel && !snap.dnd ? tr('emptyPendingKey') : tr('emptyPendingLocalKey'))
       pendingPane.append(empty)
     } else {
       for (const item of snap.pending) {
@@ -157,6 +132,12 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
     notify?.(enabledEl.checked ? tr('autoOn') : tr('autoOff'))
   })
 
+  bgModelEl.addEventListener('change', () => {
+    sound.click(win)
+    innerLife.setConfig({ allowBackgroundModel: bgModelEl.checked })
+    notify?.(bgModelEl.checked ? tr('bgModelOn') : tr('bgModelOff'))
+  })
+
   dndEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ dnd: dndEl.checked })
@@ -166,21 +147,6 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
   personaEl.addEventListener('change', () => {
     sound.click(win)
     innerLife.setConfig({ persona: personaEl.value })
-  })
-
-  followEl.addEventListener('change', () => {
-    sound.click(win)
-    const follow = followEl.checked
-    fieldsBox.hidden = follow
-    innerLife.setModelConfig({ followSidecar: follow })
-  })
-
-  providerSel?.addEventListener('change', () => {
-    const preset = LLM_PROVIDERS[providerSel.value]
-    if (!preset) return
-    cfgBox.querySelector('[data-il-field="protocol"]').value = preset.protocol
-    cfgBox.querySelector('[data-il-field="baseUrl"]').value = preset.baseUrl
-    cfgBox.querySelector('[data-il-field="model"]').value = preset.defaultModel
   })
 
   root.addEventListener('click', async e => {
@@ -194,24 +160,9 @@ export function renderInnerLifeApp(doc, { win, bridge, innerLife, noteStore, ope
       return
     }
     const act = e.target.closest('[data-act]')?.dataset.act
-    if (act === 'toggle-cfg') {
+    if (act === 'open-model-settings') {
       sound.click(win)
-      showCfg = !showCfg
-      cfgBox.hidden = !showCfg
-      if (showCfg) syncConfigFields(innerLife.getSnapshot())
-      return
-    }
-    if (act === 'save-cfg') {
-      sound.click(win)
-      const patch = { followSidecar: false }
-      for (const key of ['provider', 'protocol', 'baseUrl', 'apiKey', 'model', 'proxyUrl']) {
-        const el = cfgBox.querySelector(`[data-il-field="${key}"]`)
-        if (el) patch[key] = el.value.trim()
-      }
-      innerLife.setModelConfig(patch)
-      showCfg = false
-      cfgBox.hidden = true
-      notify?.(tr('savedModel'))
+      desktopApi?.openApp?.('settings', { tab: 'model' })
       return
     }
     if (act === 'tick') {

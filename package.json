@@ -1,7 +1,7 @@
 {
   "name": "dsh-hello84",
-  "version": "0.4.0",
-  "description": "Hello '84（你好 84）是 DeepSeek Harness 的复古 Macintosh 挂件，内置宿主状态联动、控制面板、Mini DSH 多模型副脑、InnerLife 思绪、翻页便签和软盘导出。",
+  "version": "0.5.0",
+  "description": "Hello '84（你好 84）是 DeepSeek Harness 的复古 Macintosh 挂件，内置宿主状态联动、控制面板、Mini DSH 驾驶舱与副脑、InnerLife 思绪、Terminal 2.0、DevKit、Scrapbook、Calculator、翻页便签和软盘导出。",
   "type": "module",
   "license": "MIT",
   "repository": {

@@ -5,7 +5,7 @@ import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
 import { getPrefs } from '../src/prefs.js'
 
-test('open model forms reflect saves from either window, including connection changes', t => {
+test('Control Panel is the unified Model Hub for Mini DSH and InnerLife (including dedicated override)', t => {
   const { window } = new JSDOM('<body></body>', { url: 'https://example.test' })
   const widget = mountHello84(window, createHostBridge(window), '')
   t.after(() => {
@@ -13,38 +13,46 @@ test('open model forms reflect saves from either window, including connection ch
     window.close()
   })
   widget.setExpanded(true)
-  widget.openApp('settings')
+  widget.openApp('innerlife')
   const mini = widget.shadow.querySelector('[data-app="mini-dsh"]')
-  const panel = widget.shadow.querySelector('[data-app="settings"]')
-  panel.querySelector('[data-stab="model"]').click()
+  const ilWin = widget.shadow.querySelector('[data-app="innerlife"]')
+
+  // Clicking API button in Mini DSH jumps directly to Control Panel -> Model tab
   mini.querySelector('[data-tab="sidecar"]').click()
-  mini.querySelector('[data-act="toggle-cfg"]').click()
+  mini.querySelector('[data-act="open-model-settings"]').click()
+  const panel = widget.shadow.querySelector('[data-app="settings"]')
+  assert.ok(panel)
+  assert.equal(panel.querySelector('[data-spane="model"]').hidden, false)
 
-  const miniModel = mini.querySelector('[data-field="model"]')
-  const panelModel = panel.querySelector('[data-mfield="model"]')
-  const panelKey = panel.querySelector('[data-mfield="apiKey"]')
-  panelKey.value = 'unsaved-test-value'
-  miniModel.value = 'first-model'
-  mini.querySelector('[data-act="save-cfg"]').click()
-  assert.equal(panelModel.value, 'first-model')
-  assert.equal(panelKey.value, 'unsaved-test-value')
-
-  mini.querySelector('[data-act="toggle-cfg"]').click()
+  // Saving primary model in Control Panel immediately syncs Mini DSH badge & InnerLife status
   const provider = panel.querySelector('[data-mfield="provider"]')
   provider.value = 'anthropic'
   provider.dispatchEvent(new window.Event('change'))
-  panelKey.value = 'new-test-value'
+  panel.querySelector('[data-mfield="apiKey"]').value = 'sk-ant-unified'
+  panel.querySelector('[data-mfield="model"]').value = 'claude-sonnet-4-5'
   panel.querySelector('[data-set-act="save-model"]').click()
-  assert.equal(mini.querySelector('[data-field="provider"]').value, 'anthropic')
-  assert.equal(mini.querySelector('[data-field="protocol"]').value, 'anthropic')
-  assert.equal(mini.querySelector('[data-field="apiKey"]').value, 'new-test-value')
-  assert.equal(mini.querySelector('[data-field="baseUrl"]').value, panel.querySelector('[data-mfield="baseUrl"]').value)
-  assert.equal(miniModel.value, panelModel.value)
 
-  miniModel.value = 'second-model'
-  mini.querySelector('[data-act="save-cfg"]').click()
-  panel.querySelector('[data-set-act="save-model"]').click()
-  assert.equal(getPrefs(window).get('minidsh.config.v1').model, 'second-model')
+  assert.equal(getPrefs(window).get('minidsh.config.v1').model, 'claude-sonnet-4-5')
+  assert.match(mini.querySelector('[data-model-badge]').textContent, /claude-sonnet-4-5 · ANT/)
+  assert.equal(widget.innerLife.getSnapshot().modelName, 'claude-sonnet-4-5')
+  assert.equal(widget.innerLife.getSnapshot().hasApiKey, true)
+
+  // InnerLife dedicated override lives in the same Control Panel -> Model tab
+  const ilFollow = panel.querySelector('[data-il-follow]')
+  assert.equal(ilFollow.checked, true)
+  ilFollow.checked = false
+  ilFollow.dispatchEvent(new window.Event('change'))
+  assert.equal(panel.querySelector('[data-il-model-form]').hidden, false)
+  panel.querySelector('[data-il-field="apiKey"]').value = 'sk-il-only'
+  panel.querySelector('[data-il-field="model"]').value = 'deepseek-chat'
+  panel.querySelector('[data-set-act="save-il-model"]').click()
+  assert.equal(widget.innerLife.getSnapshot().followSidecar, false)
+  assert.equal(widget.innerLife.getSnapshot().modelName, 'deepseek-chat')
+
+  // Clicking Model/Proto in InnerLife focuses Control Panel -> Model tab
+  panel.querySelector('[data-stab="general"]').click()
+  ilWin.querySelector('[data-act="open-model-settings"]').click()
+  assert.equal(panel.querySelector('[data-spane="model"]').hidden, false)
 })
 
 test('switching the control panel language keeps its open tab and unsaved model', t => {
@@ -93,4 +101,12 @@ test('the connection test reports success only for an actual assistant reply', a
   testButton.click()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(status.textContent, '连接成功！ (OK)')
+
+  // Reasoning models (e.g. deepseek-reasoner) may spend short max_tokens inside reasoning_content
+  window.fetch = async () => Response.json({
+    choices: [{ message: { role: 'assistant', content: '', reasoning_content: 'User asks to reply OK.' } }],
+  })
+  testButton.click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(status.textContent, /^连接成功！ \(reasoning:/)
 })
