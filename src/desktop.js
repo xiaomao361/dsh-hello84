@@ -1270,35 +1270,45 @@ export function mountHello84(win, bridge, cssText, options = {}) {
 
   // --- Menu Bar Dropdowns ---
   let openMenu = null
+  const menubarEl = macWrap.querySelector('.h84-menubar')
   const MENUS = {
     apple: () => [
-      { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + InnerLife 伴生副脑。`, 'info') },
-      { label: '重播 hello. 开机动画', run: () => playBoot(true) },
-      { label: prefs.get('skipBoot', false) ? '✓ 跳过首次开机动画' : '跳过首次开机动画', run: () => {
+      { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + Hello '84 OS.`, 'info') },
+      { sep: true },
+      { label: lang === 'en' ? 'Replay Boot Screen' : '重播 hello. 开机动画', run: () => playBoot(true) },
+      { label: prefs.get('skipBoot', false) ? (lang === 'en' ? '✓ Skip Boot Screen' : '✓ 跳过首次开机动画') : (lang === 'en' ? 'Skip Boot Screen' : '跳过首次开机动画'), run: () => {
         const next = !prefs.get('skipBoot', false)
         prefs.set('skipBoot', next)
         notify(next ? '已设为跳过开机动画' : '已开启开机动画')
       } },
     ],
     file: () => [
-      { label: lang === 'en' ? 'SoftDisk Store…' : 'SoftDisk 软盘商店…', run: () => openApp('store') },
-      ...APPS.map(a => ({ label: `Open ${a.title}`, run: () => openApp(a.id) })),
-      { label: 'Close All Windows', run: () => { for (const id of [...openWindows.keys()]) closeApp(id) } },
+      ...APPS.map(a => ({
+        label: lang === 'en' ? `Open ${a.title}` : `打开 ${a.title}`,
+        run: () => openApp(a.id),
+      })),
+      { sep: true },
+      {
+        label: lang === 'en' ? 'Close All Windows' : '关闭全部窗口',
+        kbd: '⌘W',
+        run: () => { for (const id of [...openWindows.keys()]) closeApp(id) },
+      },
     ],
     view: () => SCREEN_MODES.map(m => ({
       label: `${screenMode === m.id ? '✓ ' : '  '}${m.label}`,
       run: () => { applyScreenMode(m.id); notify(`屏幕模式：${m.label}`) },
     })),
     special: () => [
-      { label: lang === 'en' ? 'SoftDisk Store…' : 'SoftDisk 软盘商店…', run: () => openApp('store') },
+      { label: lang === 'en' ? 'Clean Up Desktop' : '整理桌面图标', run: () => cleanUpDesktopIcons() },
       { label: tr('menuThink'), run: () => { openApp('innerlife'); triggerInnerLifeTick('menu') } },
-      { label: tr('ctxSettings'), run: () => openApp('settings') },
+      { label: tr('ctxSettings'), kbd: '⌘,', run: () => openApp('settings') },
+      { sep: true },
       { label: tr('ctxPet'), run: () => petMac() },
       { label: soundOn ? tr('menuSoundOn') : tr('menuSoundOff'), run: () => { applySound(!soundOn); notify(soundOn ? tr('menuSoundSavedOn') : tr('menuSoundSavedOff')) } },
       { label: tr('menuLangSwitch'), run: () => applyLang(lang === 'zh' ? 'en' : 'zh') },
+      { sep: true },
       { label: tr('menuDockRight'), run: () => { setExpanded(false); applyDocked('right') } },
       { label: tr('menuDockLeft'), run: () => { setExpanded(false); applyDocked('left') } },
-      { label: lang === 'en' ? 'Clean Up Desktop Icons' : '整理桌面图标', run: () => cleanUpDesktopIcons() },
       { label: tr('menuResetPos'), run: () => resetPosition() },
     ],
   }
@@ -1306,26 +1316,58 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   function closeDropdown() {
     openMenu = null
     dropdownEl.hidden = true
+    for (const el of menubarEl.querySelectorAll('.h84-menu-item.is-open')) {
+      el.classList.remove('is-open')
+    }
   }
 
-  macWrap.querySelector('.h84-menubar').addEventListener('click', e => {
-    const item = e.target.closest('[data-menu]')
-    if (!item) return
-    sound.click(win)
+  function showDropdownFor(item) {
     const name = item.dataset.menu
-    if (openMenu === name) { closeDropdown(); return }
     openMenu = name
+    for (const el of menubarEl.querySelectorAll('.h84-menu-item')) {
+      el.classList.toggle('is-open', el === item)
+    }
     dropdownEl.replaceChildren()
     for (const opt of MENUS[name]()) {
+      if (opt.sep) {
+        const hr = doc.createElement('hr')
+        hr.className = 'h84-drop-sep'
+        dropdownEl.append(hr)
+        continue
+      }
       const b = doc.createElement('button')
       b.type = 'button'
       b.className = 'h84-drop-item'
-      b.textContent = opt.label
+      const lbl = doc.createElement('span')
+      lbl.textContent = opt.label
+      b.append(lbl)
+      if (opt.kbd) {
+        const kbd = doc.createElement('span')
+        kbd.className = 'h84-drop-kbd'
+        kbd.textContent = opt.kbd
+        b.append(kbd)
+      }
       b.addEventListener('click', () => { closeDropdown(); opt.run() })
       dropdownEl.append(b)
     }
     dropdownEl.style.left = `${item.offsetLeft}px`
     dropdownEl.hidden = false
+  }
+
+  menubarEl.addEventListener('click', e => {
+    const item = e.target.closest('[data-menu]')
+    if (!item) return
+    sound.click(win)
+    if (openMenu === item.dataset.menu) { closeDropdown(); return }
+    showDropdownFor(item)
+  })
+
+  // Classic Mac menu scrubbing: hover sibling menu title while a menu is open
+  menubarEl.addEventListener('pointerover', e => {
+    if (!openMenu) return
+    const item = e.target.closest('[data-menu]')
+    if (!item || item.dataset.menu === openMenu) return
+    showDropdownFor(item)
   })
 
   macWrap.querySelector('[data-desktop]').addEventListener('pointerdown', closeDropdown)
