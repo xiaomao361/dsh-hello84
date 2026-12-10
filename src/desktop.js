@@ -827,11 +827,11 @@ export function mountHello84(win, bridge, cssText, options = {}) {
 
   // --- Desktop Icons (Free-positioned + Classic Right-to-Left Multi-Column Layout + Dragging) ---
   const ICON_POS_KEY = 'desktop.iconPos.v1'
-  const ICON_W = 66
+  const ICON_W = 68
   const ICON_H = 54
-  const ICON_COL_STEP = 70
-  const ICON_ROW_STEP = 59
-  const ICON_PAD_TOP = 6
+  const ICON_COL_STEP = 74
+  const ICON_ROW_STEP = 60
+  const ICON_PAD_TOP = 8
   const ICON_PAD_RIGHT = 8
   let savedIconPos = { ...(prefs.get(ICON_POS_KEY, {}) || {}) }
 
@@ -849,17 +849,10 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   }
 
   function computeDefaultIconPos(index, bounds = getDeskBounds()) {
-    const rows = Math.max(4, Math.floor((bounds.h - ICON_PAD_TOP - 4) / ICON_ROW_STEP))
-    let colFromRight
-    let row
-    if (index < APPS.length) {
-      colFromRight = index % 2 === 0 ? 1 : 0
-      row = Math.floor(index / 2)
-    } else {
-      const extra = index - APPS.length
-      colFromRight = 2 + Math.floor(extra / rows)
-      row = extra % rows
-    }
+    // Classic Macintosh column-first layout: top-to-bottom starting from the rightmost column, wrapping leftward.
+    const rows = Math.max(4, Math.min(5, Math.floor((bounds.h - ICON_PAD_TOP - 4) / ICON_ROW_STEP)))
+    const colFromRight = Math.floor(index / rows)
+    const row = index % rows
     const rawX = bounds.w - ICON_PAD_RIGHT - ICON_W - colFromRight * ICON_COL_STEP
     const rawY = ICON_PAD_TOP + row * ICON_ROW_STEP
     return clampIconPos(rawX, rawY, bounds)

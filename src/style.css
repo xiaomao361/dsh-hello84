@@ -794,7 +794,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
   background: var(--h84-surface);
   color: var(--h84-fg);
   padding: 1px 3px;
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: center;
 }
 .h84-stage[data-screen-mode="green"] .h84-desk-label,
 .h84-stage[data-screen-mode="amber"] .h84-desk-label {
