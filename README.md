@@ -5,8 +5,9 @@
 <h1 align="center">Hello '84（你好 84 · <code>dsh-hello84</code>）</h1>
 
 <p align="center">
-  在 DeepSeek Harness（DSH）窗口角落养一台活着的 1984 复古 Macintosh。<br>
-  <strong>独立悬浮挂件</strong> · Shadow DOM 样式隔离 · 零原生依赖
+  在 DeepSeek Harness（DSH）窗口角落养一台活着的 1984 复古 Macintosh 微内核小电脑。<br>
+  <strong>独立悬浮挂件</strong> · 统一 OPFS 硬盘 · <code>.h84</code> 应用生态 · WASI Worker · 零原生依赖<br>
+  <a href="https://h84.zhou-wei.com/">项目官网</a> · <a href="./docs/H84_APP_SPEC.md">.h84 开发规范</a> · <a href="https://h84.zhou-wei.com/registry.json">官方软件源</a>
 </p>
 
 ---
