@@ -1,0 +1,18 @@
+{
+  "format": "h84-package/v1",
+  "manifest": {
+    "schema": "h84/v1",
+    "id": "pomodoro",
+    "name": "Pomodoro",
+    "version": "1.0.0",
+    "icon": "floppy",
+    "description": "Classic 25/15/5 focus timer with beep alert and OPFS session log.",
+    "permissions": [
+      "ui"
+    ],
+    "fileTypes": [],
+    "width": 290,
+    "height": 220
+  },
+  "html": "<!doctype html>\n<html>\n<body>\n  <div class=\"h84-stack\" style=\"align-items:center;text-align:center;\">\n    <div id=\"clock\" style=\"font-size:36px;font-weight:bold;letter-spacing:2px;border:2px solid var(--border);padding:10px 20px;width:100%;\">25:00</div>\n    <div class=\"h84-row\">\n      <button id=\"start-btn\" class=\"primary\">Start</button>\n      <button id=\"reset-btn\">Reset</button>\n      <button data-min=\"25\">25m</button>\n      <button data-min=\"15\">15m</button>\n      <button data-min=\"5\">5m</button>\n    </div>\n    <div id=\"stats\" class=\"h84-card\" style=\"width:100%;\">Completed sessions: 0</div>\n  </div>\n  <script>\n    const clockEl = document.getElementById('clock')\n    const startBtn = document.getElementById('start-btn')\n    const statsEl = document.getElementById('stats')\n    const LOG = '/home/data/pomodoro/stats.json'\n    let totalSec = 25 * 60\n    let leftSec = totalSec\n    let timer = null\n    let doneCount = 0\n\n    function render() {\n      const m = String(Math.floor(leftSec / 60)).padStart(2, '0')\n      const s = String(leftSec % 60).padStart(2, '0')\n      clockEl.textContent = m + ':' + s\n      statsEl.textContent = 'Completed sessions: ' + doneCount\n    }\n\n    async function loadStats() {\n      try {\n        const d = JSON.parse(await H84.fs.read(LOG))\n        doneCount = Number(d.doneCount) || 0\n      } catch {}\n      render()\n    }\n\n    async function saveStats() {\n      await H84.fs.write(LOG, JSON.stringify({ doneCount, updatedAt: Date.now() })).catch(() => {})\n    }\n\n    function stop() {\n      if (timer) { clearInterval(timer); timer = null }\n      startBtn.textContent = 'Start'\n    }\n\n    startBtn.onclick = () => {\n      if (timer) { stop(); return }\n      startBtn.textContent = 'Pause'\n      timer = setInterval(async () => {\n        leftSec--\n        render()\n        if (leftSec <= 0) {\n          stop()\n          doneCount++\n          await saveStats()\n          H84.ui.beep()\n          H84.ui.notify('Pomodoro complete! Total: ' + doneCount)\n          leftSec = totalSec\n          render()\n        }\n      }, 1000)\n    }\n\n    document.getElementById('reset-btn').onclick = () => { stop(); leftSec = totalSec; render() }\n    for (const b of document.querySelectorAll('[data-min]')) {\n      b.onclick = () => { stop(); totalSec = Number(b.dataset.min) * 60; leftSec = totalSec; render() }\n    }\n    loadStats()\n  </script>\n</body>\n</html>"
+}

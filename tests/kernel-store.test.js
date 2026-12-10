@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { OFFICIAL_SOFTDISK_CATALOG, fetchRemoteRegistry } from '../src/kernel/store-catalog.js'
+import {
+  OFFICIAL_SOFTDISK_CATALOG,
+  compareVersions,
+  fetchOfficialRegistry,
+  fetchRemoteRegistry,
+} from '../src/kernel/store-catalog.js'
 import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
 import { createTerminalEngine } from '../src/apps/terminal.js'
@@ -21,15 +26,27 @@ test('OFFICIAL_SOFTDISK_CATALOG contains 1-bit Reader and 5 migrated classic .h8
   assert.match(reader.html, /H84\.ai\.complete/)
 })
 
-test('fetchRemoteRegistry validates URL scheme and parses { apps: [...] }', async () => {
+test('fetchRemoteRegistry validates URL scheme, resolves relative app URLs, and supports multi-mirror fallback', async () => {
+  assert.equal(compareVersions('1.2.0', '1.1.0'), 1)
+  assert.equal(compareVersions('1.1.0', '1.1.0'), 0)
+  assert.equal(compareVersions('1.0.9', '1.1.0'), -1)
+
   await assert.rejects(() => fetchRemoteRegistry('javascript:alert(1)'), /http/)
-  const mockFetch = async () => ({
-    ok: true,
-    json: async () => ({ apps: [{ id: 'ext-calc', name: 'Ext Calc', html: '<p>hi</p>' }] }),
+  const mockFetch = async url => {
+    if (url.includes('down.example')) throw new Error('network down')
+    return {
+      ok: true,
+      json: async () => ({ apps: [{ id: 'ext-calc', name: 'Ext Calc', version: '1.2.0', url: './apps/ext-calc.h84.json' }] }),
+    }
+  }
+  const res = await fetchOfficialRegistry({
+    urls: ['https://down.example/registry.json', 'https://mirror.example/reg/registry.json'],
+    fetchImpl: mockFetch,
   })
-  const apps = await fetchRemoteRegistry('https://example.com/registry.json', mockFetch)
-  assert.equal(apps.length, 1)
-  assert.equal(apps[0].id, 'ext-calc')
+  assert.equal(res.ok, true)
+  assert.equal(res.sourceUrl, 'https://mirror.example/reg/registry.json')
+  assert.equal(res.apps.length, 1)
+  assert.equal(res.apps[0].url, 'https://mirror.example/reg/apps/ext-calc.h84.json')
 })
 
 test('SoftDisk Store installs 1-bit Reader from catalog onto desktop and opens sandboxed window', async () => {

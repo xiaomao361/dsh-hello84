@@ -1,6 +1,11 @@
 // Hello '84 OS — SoftDisk Store (.h84 App & /bin/*.wasm Package Manager UI)
 
-import { OFFICIAL_SOFTDISK_CATALOG, fetchRemoteRegistry } from '../kernel/store-catalog.js'
+import {
+  OFFICIAL_SOFTDISK_CATALOG,
+  compareVersions,
+  fetchOfficialRegistry,
+  fetchRemoteRegistry,
+} from '../kernel/store-catalog.js'
 import { getPrefs } from '../prefs.js'
 import { getLang } from '../i18n.js'
 
@@ -10,6 +15,8 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
   const prefs = getPrefs(win)
   const en = getLang(win) === 'en'
   let activeTab = 'catalog'
+  let liveOfficialApps = null
+  let liveSourceHost = ''
   let remoteApps = []
   let installedMap = new Map()
 
@@ -52,7 +59,7 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
     installedMap = new Map(list.map(a => [a.id, a]))
   }
 
-  function makeAppRow(app, { isInstalled, onInstall, onOpen, onRemove, onExport } = {}) {
+  function makeAppRow(app, { isInstalled, hasUpdate = false, installedVer = '', onInstall, onOpen, onRemove, onExport } = {}) {
     const card = doc.createElement('div')
     card.style.cssText = 'border:1px solid var(--h84-fg);padding:6px 8px;display:flex;flex-direction:column;gap:4px;'
 
@@ -62,7 +69,9 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
     title.textContent = `${app.name} `
     const ver = doc.createElement('span')
     ver.style.opacity = '0.7'
-    ver.textContent = `v${app.version || '1.0.0'}`
+    ver.textContent = hasUpdate
+      ? `v${installedVer} → v${app.version}`
+      : `v${app.version || '1.0.0'}`
     title.append(ver)
 
     const actions = doc.createElement('div')
@@ -81,7 +90,13 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
       instBtn.type = 'button'
       instBtn.className = 'h84-btn'
       instBtn.dataset.installId = app.id
-      instBtn.textContent = isInstalled ? (en ? 'Reinstall' : '重装') : (en ? 'Install' : '安装')
+      if (hasUpdate) {
+        instBtn.style.background = 'var(--h84-invert-bg, var(--h84-fg))'
+        instBtn.style.color = 'var(--h84-invert-fg, var(--h84-bg))'
+        instBtn.textContent = en ? `Update v${app.version}` : `更新 v${app.version}`
+      } else {
+        instBtn.textContent = isInstalled ? (en ? 'Reinstall' : '重装') : (en ? 'Install' : '安装')
+      }
       instBtn.addEventListener('click', onInstall)
       actions.append(instBtn)
     }
@@ -145,15 +160,49 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
     body.replaceChildren()
 
     if (activeTab === 'catalog') {
-      for (const item of OFFICIAL_SOFTDISK_CATALOG) {
-        const isInstalled = installedMap.has(item.id)
+      const syncBar = doc.createElement('div')
+      syncBar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;padding-bottom:4px;border-bottom:1px dotted var(--h84-fg);'
+      const srcInfo = doc.createElement('span')
+      srcInfo.style.cssText = 'font-size:10px;opacity:0.75;'
+      srcInfo.textContent = liveSourceHost
+        ? (en ? `Online mirror: ${liveSourceHost}` : `在线源：${liveSourceHost}`)
+        : (en ? 'Built-in offline catalog' : '内置离线软盘目录')
+      const checkBtn = doc.createElement('button')
+      checkBtn.type = 'button'
+      checkBtn.className = 'h84-btn'
+      checkBtn.dataset.storeCheckUpdates = ''
+      checkBtn.textContent = en ? 'Check Updates' : '检查官方源更新'
+      checkBtn.addEventListener('click', async () => {
+        statusBar.textContent = en ? 'Checking official mirrors...' : '正在检查官方软件源...'
+        const res = await fetchOfficialRegistry({
+          fetchImpl: fetchImpl || win?.fetch?.bind(win) || globalThis.fetch,
+        })
+        if (!res.ok) {
+          statusBar.textContent = en ? 'Offline (using built-in catalog)' : '无法连接在线源（已保持内置目录）'
+          return
+        }
+        liveOfficialApps = res.apps
+        try { liveSourceHost = new URL(res.sourceUrl).host } catch { liveSourceHost = 'online' }
+        statusBar.textContent = en ? `Synced ${res.apps.length} apps from ${liveSourceHost}` : `已从 ${liveSourceHost} 同步 ${res.apps.length} 款官方软盘`
+        await render()
+      })
+      syncBar.append(srcInfo, checkBtn)
+      body.append(syncBar)
+
+      const catalogList = liveOfficialApps || OFFICIAL_SOFTDISK_CATALOG
+      for (const item of catalogList) {
+        const installed = installedMap.get(item.id)
+        const isInstalled = Boolean(installed)
+        const hasUpdate = isInstalled && compareVersions(item.version, installed.version) > 0
         body.append(makeAppRow(item, {
           isInstalled,
+          hasUpdate,
+          installedVer: installed?.version || '',
           onOpen: () => desktopApi?.openApp?.(item.id),
           onInstall: async () => {
             try {
               await installCatalogItem(item)
-              statusBar.textContent = en ? `Installed ${item.name}` : `已安装 ${item.name}`
+              statusBar.textContent = en ? `Installed ${item.name} v${item.version}` : `已安装 ${item.name} v${item.version}`
               await render()
             } catch (e) {
               statusBar.textContent = `ERR: ${e.message}`

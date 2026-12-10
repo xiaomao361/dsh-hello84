@@ -454,15 +454,62 @@ export const OFFICIAL_SOFTDISK_CATALOG = [
   ...CLASSIC_MIGRATED_APPS,
 ]
 
-export async function fetchRemoteRegistry(url, fetchImpl = globalThis.fetch) {
+export const DEFAULT_OFFICIAL_REGISTRIES = [
+  'https://cdn.jsdelivr.net/gh/xiaomao361/dsh-hello84@main/registry/registry.json',
+  'https://raw.githubusercontent.com/xiaomao361/dsh-hello84/main/registry/registry.json',
+]
+
+export function compareVersions(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0)
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0)
+  const len = Math.max(pa.length, pb.length, 3)
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0
+    const db = pb[i] || 0
+    if (da > db) return 1
+    if (da < db) return -1
+  }
+  return 0
+}
+
+export async function fetchRemoteRegistry(url, fetchImpl = globalThis.fetch, { timeoutMs = 4500 } = {}) {
   const cleanUrl = String(url || '').trim()
   if (!/^https?:\/\//i.test(cleanUrl)) {
     throw new Error('Registry URL must start with http:// or https://')
   }
-  const resp = await fetchImpl(cleanUrl)
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+  let resp
+  try {
+    resp = await fetchImpl(cleanUrl, ctrl ? { signal: ctrl.signal } : undefined)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   const data = await resp.json()
   const list = Array.isArray(data) ? data : Array.isArray(data?.apps) ? data.apps : null
   if (!list) throw new Error('Invalid registry JSON (expected { apps: [...] })')
-  return list.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string')
+  return list
+    .filter(item => item && typeof item.id === 'string' && typeof item.name === 'string')
+    .map(item => ({
+      ...item,
+      url: item.url ? new URL(item.url, cleanUrl).toString() : item.url,
+    }))
+}
+
+export async function fetchOfficialRegistry({
+  urls = DEFAULT_OFFICIAL_REGISTRIES,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 4500,
+} = {}) {
+  const errors = []
+  for (const url of urls) {
+    try {
+      const apps = await fetchRemoteRegistry(url, fetchImpl, { timeoutMs })
+      return { ok: true, sourceUrl: url, apps }
+    } catch (err) {
+      errors.push(`${url}: ${err?.message || err}`)
+    }
+  }
+  return { ok: false, error: errors.join(' | '), apps: [] }
 }

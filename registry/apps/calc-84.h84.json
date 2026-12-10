@@ -1,0 +1,18 @@
+{
+  "format": "h84-package/v1",
+  "manifest": {
+    "schema": "h84/v1",
+    "id": "calc-84",
+    "name": "Calc",
+    "version": "1.0.0",
+    "icon": "calculator",
+    "description": "Classic 1984 calculator with DEC/HEX/BIN programmer radix modes.",
+    "permissions": [
+      "ui"
+    ],
+    "fileTypes": [],
+    "width": 248,
+    "height": 300
+  },
+  "html": "<!doctype html>\n<html>\n<head>\n<style>\n  .disp { border:2px solid var(--border); padding:6px 8px; text-align:right; font-size:20px; font-weight:bold; background:var(--surface); overflow:hidden; text-overflow:ellipsis; }\n  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }\n  .grid button { padding:7px 4px; font-weight:bold; }\n</style>\n</head>\n<body>\n  <div class=\"h84-stack\">\n    <div id=\"disp\" class=\"disp\">0</div>\n    <div class=\"h84-row h84-between\">\n      <div class=\"h84-row\">\n        <button data-base=\"10\" class=\"primary\">DEC</button>\n        <button data-base=\"16\">HEX</button>\n        <button data-base=\"2\">BIN</button>\n      </div>\n      <span id=\"sub\" class=\"h84-muted\"></span>\n    </div>\n    <div class=\"grid\" id=\"keys\"></div>\n  </div>\n  <script>\n    const disp = document.getElementById('disp'), sub = document.getElementById('sub'), keys = document.getElementById('keys')\n    let cur = '0', prev = null, op = null, fresh = true, base = 10\n\n    function formatVal(n) {\n      if (!Number.isFinite(n)) return 'ERR'\n      if (base === 10) return String(Number(n.toFixed(10)))\n      return Math.trunc(n).toString(base).toUpperCase()\n    }\n    function sync() {\n      disp.textContent = cur\n      const num = base === 10 ? Number(cur) : parseInt(cur, base)\n      sub.textContent = Number.isFinite(num) ? ('0x' + Math.trunc(num).toString(16).toUpperCase()) : ''\n    }\n    function press(k) {\n      if (k === 'C') { cur = '0'; prev = null; op = null; fresh = true; sync(); return }\n      if (k === '⌫') { cur = cur.length > 1 ? cur.slice(0, -1) : '0'; sync(); return }\n      if (['+','-','*','/'].includes(k)) {\n        prev = base === 10 ? Number(cur) : parseInt(cur, base)\n        op = k; fresh = true; return\n      }\n      if (k === '=') {\n        if (op == null || prev == null) return\n        const b = base === 10 ? Number(cur) : parseInt(cur, base)\n        if (op === '/' && b === 0) { cur = 'ERR'; prev = null; op = null; fresh = true; sync(); return }\n        const res = op === '+' ? prev + b : op === '-' ? prev - b : op === '*' ? prev * b : prev / b\n        cur = formatVal(res); prev = null; op = null; fresh = true; sync(); return\n      }\n      if (k === '.' && (base !== 10 || cur.includes('.'))) return\n      cur = (fresh || cur === '0' || cur === 'ERR') ? (k === '.' ? '0.' : k) : (cur + k)\n      fresh = false; sync()\n    }\n    const layout = ['C','⌫','/','*','7','8','9','-','4','5','6','+','1','2','3','=','0','.']\n    for (const k of layout) {\n      const b = document.createElement('button')\n      b.textContent = k\n      if (k === '=') b.className = 'primary'\n      b.onclick = () => press(k)\n      keys.append(b)\n    }\n    for (const b of document.querySelectorAll('[data-base]')) {\n      b.onclick = () => {\n        const num = base === 10 ? Number(cur) : parseInt(cur, base)\n        base = Number(b.dataset.base)\n        for (const x of document.querySelectorAll('[data-base]')) x.classList.toggle('primary', x === b)\n        cur = formatVal(Number.isFinite(num) ? num : 0)\n        fresh = true; sync()\n      }\n    }\n    sync()\n  </script>\n</body>\n</html>"
+}
