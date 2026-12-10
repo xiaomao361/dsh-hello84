@@ -1,4 +1,4 @@
-// Hello '84 OS — Finder '84 (Macintosh Icon/List View, Drag-to-Move, Inline Rename, Context Menu & Whole-Disk Backup)
+// Hello '84 OS — Finder '84 (Macintosh Icon/List View, Marquee Multi-Select, Drag-to-Move, Inline Rename, Context Menu & Whole-Disk Backup)
 
 import { getLang } from '../i18n.js'
 import { pixelIcon } from '../icons.js'
@@ -44,9 +44,11 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   const en = getLang(win) === 'en'
   let cwd = initialPath ? normalizeVfsPath(initialPath) : '/home'
   let viewMode = 'icon' // 'icon' | 'list'
-  let selectedPath = null
+  const selectedPaths = new Set()
   let renamingPath = null
   let editingFile = null
+  let renderSeq = 0
+  let suppressCanvasClickUntil = 0
 
   const root = doc.createElement('div')
   root.className = 'h84-finder'
@@ -98,6 +100,35 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   const sidebar = doc.createElement('div')
   sidebar.style.cssText = 'width:74px;border-right:1px solid var(--h84-fg);padding:4px;display:flex;flex-direction:column;gap:3px;'
 
+  async function movePathsIntoDir(srcList, targetDir) {
+    let moved = 0
+    for (const srcPath of srcList) {
+      if (!srcPath || srcPath === targetDir) continue
+      const baseName = srcPath.split('/').pop()
+      const dstPath = normalizeVfsPath(`${targetDir}/${baseName}`)
+      if (dstPath === srcPath) continue
+      await kernel.vfs.move(srcPath, dstPath)
+      selectedPaths.delete(srcPath)
+      moved++
+    }
+    if (moved > 0) {
+      statusBar.textContent = en ? `Moved ${moved} item(s) to ${targetDir}` : `已移动 ${moved} 项到 ${targetDir}`
+      render()
+    }
+  }
+
+  function parseDragPaths(dataTransfer) {
+    const multi = dataTransfer?.getData('text/h84-vfs-paths')
+    if (multi) {
+      try {
+        const arr = JSON.parse(multi)
+        if (Array.isArray(arr) && arr.length) return arr
+      } catch {}
+    }
+    const single = dataTransfer?.getData('text/h84-vfs-path')
+    return single ? [single] : []
+  }
+
   const sideBtns = new Map()
   for (const r of ROOTS) {
     const b = doc.createElement('button')
@@ -108,12 +139,11 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     b.textContent = r.label
     b.addEventListener('click', () => {
       cwd = r.path
-      selectedPath = null
+      selectedPaths.clear()
       renamingPath = null
       editingFile = null
       render()
     })
-    // Allow dropping files onto sidebar directories
     b.addEventListener('dragover', e => {
       e.preventDefault()
       b.style.outline = '1px dashed var(--h84-fg)'
@@ -125,14 +155,8 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       e.preventDefault()
       e.stopPropagation()
       b.style.outline = ''
-      const srcPath = e.dataTransfer?.getData('text/h84-vfs-path')
-      if (!srcPath) return
-      const baseName = srcPath.split('/').pop()
-      const dstPath = normalizeVfsPath(`${r.path}/${baseName}`)
       try {
-        await kernel.vfs.move(srcPath, dstPath)
-        statusBar.textContent = en ? `Moved to ${dstPath}` : `已移动到 ${dstPath}`
-        render()
+        await movePathsIntoDir(parseDragPaths(e.dataTransfer), r.path)
       } catch (err) {
         statusBar.textContent = `ERR: ${err?.message || err}`
       }
@@ -142,16 +166,20 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   }
 
   const content = doc.createElement('div')
-  content.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;'
+  content.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;position:relative;'
 
   const canvasEl = doc.createElement('div')
   canvasEl.dataset.finderList = ''
-  canvasEl.style.cssText = 'flex:1;overflow:auto;padding:6px;'
+  canvasEl.style.cssText = 'position:relative;flex:1;overflow:auto;padding:6px;'
 
-  // Built-in text editor pane
+  const marqueeEl = doc.createElement('div')
+  marqueeEl.className = 'h84-marquee'
+  marqueeEl.hidden = true
+
+  // Built-in text editor pane (explicit display:none so inline flex never overrides hidden)
   const editorWrap = doc.createElement('div')
   editorWrap.hidden = true
-  editorWrap.style.cssText = 'flex:1;display:flex;flex-direction:column;padding:6px;gap:5px;min-height:0;'
+  editorWrap.style.cssText = 'flex:1;display:none;flex-direction:column;padding:6px;gap:5px;min-height:0;'
   const editorHeader = doc.createElement('div')
   editorHeader.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:4px;'
   const editorTitle = doc.createElement('strong')
@@ -183,7 +211,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   const menuEl = doc.createElement('div')
   menuEl.className = 'h84-dropdown'
   menuEl.hidden = true
-  menuEl.style.cssText = 'position:absolute;z-index:40;min-width:130px;'
+  menuEl.style.cssText = 'position:absolute;z-index:40;min-width:136px;'
 
   root.append(toolbar, main, statusBar, menuEl)
 
@@ -206,7 +234,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       menuEl.append(btn)
     }
     const rect = root.getBoundingClientRect()
-    const x = Math.max(4, Math.min(Math.max(4, rect.width - 140), clientX - rect.left))
+    const x = Math.max(4, Math.min(Math.max(4, rect.width - 144), clientX - rect.left))
     const y = Math.max(4, Math.min(Math.max(4, rect.height - items.length * 26 - 10), clientY - rect.top))
     menuEl.style.left = `${x}px`
     menuEl.style.top = `${y}px`
@@ -215,6 +243,94 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
 
   root.addEventListener('pointerdown', e => {
     if (!menuEl.hidden && !e.target.closest('.h84-dropdown')) closeMenu()
+  })
+
+  function applySelectionVisuals() {
+    for (const node of canvasEl.querySelectorAll('[data-finder-entry]')) {
+      const abs = node.dataset.finderEntry
+      const isSel = selectedPaths.has(abs)
+      if (viewMode === 'icon') {
+        const glyph = node.querySelector('[data-finder-glyph]')
+        const label = node.querySelector('[data-finder-label]')
+        if (glyph) glyph.style.filter = isSel ? 'invert(1)' : ''
+        if (label) {
+          label.style.background = isSel ? 'var(--h84-invert-bg, var(--h84-fg))' : ''
+          label.style.color = isSel ? 'var(--h84-invert-fg, var(--h84-bg))' : ''
+        }
+      } else {
+        node.style.background = isSel ? 'var(--h84-invert-bg, var(--h84-fg))' : ''
+        node.style.color = isSel ? 'var(--h84-invert-fg, var(--h84-bg))' : ''
+      }
+    }
+    updateStatusCount()
+  }
+
+  let lastBackendName = 'OPFS'
+  let lastItemCount = 0
+  function updateStatusCount() {
+    const selCount = selectedPaths.size
+    const base = `${lastBackendName} · ${lastItemCount} ${en ? 'items' : '项'}`
+    statusBar.textContent = selCount > 0
+      ? `${base} (${en ? `${selCount} selected` : `已选 ${selCount} 项`})`
+      : base
+  }
+
+  // Marquee multi-select on Finder canvas whitespace
+  canvasEl.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return
+    if (e.target.closest('[data-finder-entry]')) return
+    if (renamingPath) return
+
+    const rect = canvasEl.getBoundingClientRect()
+    const sx = e.clientX - rect.left + canvasEl.scrollLeft
+    const sy = e.clientY - rect.top + canvasEl.scrollTop
+    let active = false
+
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      selectedPaths.clear()
+      applySelectionVisuals()
+    }
+
+    const onMove = ev => {
+      const cx = ev.clientX - rect.left + canvasEl.scrollLeft
+      const cy = ev.clientY - rect.top + canvasEl.scrollTop
+      if (!active && Math.hypot(cx - sx, cy - sy) < 4) return
+      active = true
+      const x1 = Math.min(sx, cx)
+      const y1 = Math.min(sy, cy)
+      const w = Math.abs(cx - sx)
+      const h = Math.abs(cy - sy)
+      if (!marqueeEl.isConnected) canvasEl.append(marqueeEl)
+      marqueeEl.hidden = false
+      marqueeEl.style.left = `${x1}px`
+      marqueeEl.style.top = `${y1}px`
+      marqueeEl.style.width = `${w}px`
+      marqueeEl.style.height = `${h}px`
+
+      const boxLeft = rect.left + (x1 - canvasEl.scrollLeft)
+      const boxTop = rect.top + (y1 - canvasEl.scrollTop)
+      const boxRight = boxLeft + w
+      const boxBottom = boxTop + h
+
+      selectedPaths.clear()
+      for (const node of canvasEl.querySelectorAll('[data-finder-entry]')) {
+        const nr = node.getBoundingClientRect()
+        if (nr.left < boxRight && nr.right > boxLeft && nr.top < boxBottom && nr.bottom > boxTop) {
+          selectedPaths.add(node.dataset.finderEntry)
+        }
+      }
+      applySelectionVisuals()
+    }
+
+    const onUp = () => {
+      win.removeEventListener('pointermove', onMove)
+      win.removeEventListener('pointerup', onUp)
+      marqueeEl.hidden = true
+      if (active) suppressCanvasClickUntil = Date.now() + 200
+    }
+
+    win.addEventListener('pointermove', onMove)
+    win.addEventListener('pointerup', onUp)
   })
 
   async function nextUniqueName(dir, base, ext = '') {
@@ -230,18 +346,20 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   async function createNewFile() {
     const name = await nextUniqueName(cwd, 'untitled', '.txt')
     const target = normalizeVfsPath(`${cwd}/${name}`)
-    await kernel.vfs.writeText(target, '')
-    selectedPath = target
+    selectedPaths.clear()
+    selectedPaths.add(target)
     renamingPath = target
+    await kernel.vfs.writeText(target, '')
     await render()
   }
 
   async function createNewFolder() {
     const name = await nextUniqueName(cwd, 'folder')
     const target = normalizeVfsPath(`${cwd}/${name}`)
-    await kernel.vfs.ensureDir(target)
-    selectedPath = target
+    selectedPaths.clear()
+    selectedPaths.add(target)
     renamingPath = target
+    await kernel.vfs.ensureDir(target)
     await render()
   }
 
@@ -252,7 +370,9 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       editorTitle.textContent = absPath
       editorArea.value = text
       canvasEl.hidden = true
+      canvasEl.style.display = 'none'
       editorWrap.hidden = false
+      editorWrap.style.display = 'flex'
       statusBar.textContent = `${absPath} (${formatBytes(text.length)})`
     } catch (err) {
       statusBar.textContent = `ERR: ${err?.message || err}`
@@ -266,7 +386,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     }
     if (entry.kind === 'directory') {
       cwd = abs
-      selectedPath = null
+      selectedPaths.clear()
       renamingPath = null
       render()
       return
@@ -284,14 +404,16 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     await openTextEditor(abs)
   }
 
-  async function deleteEntry(entry, abs) {
-    if (cwd === '/apps' && entry.kind === 'directory') {
-      await kernel.apps.removeApp(entry.name)
-    } else {
-      await kernel.vfs.remove(abs, { recursive: true })
+  async function deletePaths(paths) {
+    for (const abs of paths) {
+      if (parentDirOf(abs) === '/apps') {
+        await kernel.apps.removeApp(abs.split('/').pop())
+      } else {
+        await kernel.vfs.remove(abs, { recursive: true })
+      }
+      selectedPaths.delete(abs)
+      if (renamingPath === abs) renamingPath = null
     }
-    if (selectedPath === abs) selectedPath = null
-    if (renamingPath === abs) renamingPath = null
     render()
   }
 
@@ -306,7 +428,8 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     if (nextAbs !== oldAbs) {
       try {
         await kernel.vfs.move(oldAbs, nextAbs)
-        selectedPath = nextAbs
+        selectedPaths.delete(oldAbs)
+        selectedPaths.add(nextAbs)
       } catch (err) {
         statusBar.textContent = `Rename ERR: ${err?.message || err}`
       }
@@ -328,7 +451,9 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   closeEditBtn.addEventListener('click', () => {
     editingFile = null
     editorWrap.hidden = true
+    editorWrap.style.display = 'none'
     canvasEl.hidden = false
+    canvasEl.style.display = 'block'
     render()
   })
 
@@ -336,7 +461,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     if (editingFile) { closeEditBtn.click(); return }
     if (cwd === '/') return
     cwd = parentDirOf(cwd)
-    selectedPath = null
+    selectedPaths.clear()
     renamingPath = null
     render()
   })
@@ -368,23 +493,32 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   })
 
   canvasEl.addEventListener('click', e => {
-    if (e.target === canvasEl) {
-      selectedPath = null
+    if (Date.now() < suppressCanvasClickUntil) return
+    if (!e.target.closest('[data-finder-entry]')) {
+      selectedPaths.clear()
       renamingPath = null
-      render()
+      applySelectionVisuals()
     }
   })
 
   canvasEl.addEventListener('contextmenu', e => {
-    if (e.target !== canvasEl) return
+    if (e.target.closest('[data-finder-entry]')) return
     e.preventDefault()
     e.stopPropagation()
-    showMenu(e.clientX, e.clientY, [
+    const items = [
       { label: en ? 'New File' : '新建文件', run: () => createNewFile() },
       { label: en ? 'New Folder' : '新建文件夹', run: () => createNewFolder() },
       { label: viewMode === 'icon' ? (en ? 'List View' : '切换列表视图') : (en ? 'Icon View' : '切换图标视图'), run: () => { viewMode = viewMode === 'icon' ? 'list' : 'icon'; render() } },
+      { label: en ? 'Backup Disk (.dsk)' : '整盘备份 (.dsk)', run: () => backupBtn.click() },
       { label: en ? 'Refresh' : '刷新', run: () => render() },
-    ])
+    ]
+    if (selectedPaths.size > 0) {
+      items.unshift({
+        label: en ? `Delete ${selectedPaths.size} Selected` : `删除已选 ${selectedPaths.size} 项`,
+        run: () => deletePaths([...selectedPaths]),
+      })
+    }
+    showMenu(e.clientX, e.clientY, items)
   })
 
   function iconKindFor(entry) {
@@ -395,7 +529,15 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
   }
 
   async function render() {
-    const backend = await kernel.vfs.backendName()
+    const seq = ++renderSeq
+    const [backend, entries] = await Promise.all([
+      kernel.vfs.backendName(),
+      kernel.vfs.list(cwd),
+    ])
+    if (seq !== renderSeq) return // discard stale concurrent render
+
+    lastBackendName = backend.toUpperCase()
+    lastItemCount = entries.length
     pathLabel.textContent = cwd
     viewBtn.textContent = viewMode === 'icon' ? (en ? '≡ List' : '≡ 列表') : (en ? '⊞ Icons' : '⊞ 图标')
 
@@ -407,16 +549,16 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
     if (editingFile) return
 
     canvasEl.hidden = false
+    canvasEl.style.display = 'block'
     editorWrap.hidden = true
-    canvasEl.replaceChildren()
+    editorWrap.style.display = 'none'
 
-    const entries = await kernel.vfs.list(cwd)
     if (!entries.length) {
       const empty = doc.createElement('div')
       empty.style.cssText = 'opacity:0.65;padding:12px 4px;'
       empty.textContent = en ? '(empty folder — right-click to create a file or folder)' : '（空目录 — 右键空白处可新建文件或文件夹）'
-      canvasEl.append(empty)
-      statusBar.textContent = `${backend.toUpperCase()} · 0 items`
+      canvasEl.replaceChildren(empty)
+      updateStatusCount()
       return
     }
 
@@ -429,7 +571,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
 
     for (const entry of entries) {
       const abs = normalizeVfsPath(`${cwd}/${entry.name}`)
-      const isSelected = selectedPath === abs
+      const isSelected = selectedPaths.has(abs)
       const isRenaming = renamingPath === abs
 
       const item = doc.createElement('div')
@@ -447,6 +589,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       }
 
       const glyph = doc.createElement('span')
+      glyph.dataset.finderGlyph = ''
       glyph.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;'
       glyph.append(pixelIcon(doc, iconKindFor(entry), viewMode === 'icon' ? 32 : 16))
       if (viewMode === 'icon' && isSelected) {
@@ -470,6 +613,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
         labelNode = input
       } else {
         const span = doc.createElement('span')
+        span.dataset.finderLabel = ''
         span.textContent = entry.name
         if (viewMode === 'icon') {
           span.style.cssText = 'font-size:10px;line-height:1.2;text-align:center;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 3px;'
@@ -492,12 +636,18 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
         item.append(sizeEl)
       }
 
-      // Click to select, double-click to open
+      // Click to select (Cmd/Ctrl/Shift toggles multi-select), double-click to open
       item.addEventListener('click', e => {
         e.stopPropagation()
         if (isRenaming) return
-        selectedPath = abs
-        render()
+        if (e.metaKey || e.ctrlKey || e.shiftKey) {
+          if (selectedPaths.has(abs)) selectedPaths.delete(abs)
+          else selectedPaths.add(abs)
+        } else {
+          selectedPaths.clear()
+          selectedPaths.add(abs)
+        }
+        applySelectionVisuals()
       })
       item.addEventListener('dblclick', e => {
         e.stopPropagation()
@@ -505,11 +655,24 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
         openEntry(entry, abs)
       })
 
-      // Context menu on item
+      // Context menu on item (supports batch delete when multiple selected)
       item.addEventListener('contextmenu', e => {
         e.preventDefault()
         e.stopPropagation()
-        selectedPath = abs
+        if (!selectedPaths.has(abs)) {
+          selectedPaths.clear()
+          selectedPaths.add(abs)
+          applySelectionVisuals()
+        }
+        if (selectedPaths.size > 1) {
+          showMenu(e.clientX, e.clientY, [
+            {
+              label: en ? `Delete ${selectedPaths.size} Selected` : `删除已选 ${selectedPaths.size} 项`,
+              run: () => deletePaths([...selectedPaths]),
+            },
+          ])
+          return
+        }
         const items = [
           { label: en ? 'Open' : '打开', run: () => openEntry(entry, abs) },
         ]
@@ -525,13 +688,15 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
             },
           })
         }
-        items.push({ label: en ? 'Delete' : '删除', run: () => deleteEntry(entry, abs) })
+        items.push({ label: en ? 'Delete' : '删除', run: () => deletePaths([abs]) })
         showMenu(e.clientX, e.clientY, items)
       })
 
-      // Drag start & drop-into-folder
+      // Drag start (drags all selected items if item is part of selection)
       item.addEventListener('dragstart', e => {
+        const dragList = selectedPaths.has(abs) && selectedPaths.size > 1 ? [...selectedPaths] : [abs]
         e.dataTransfer?.setData('text/h84-vfs-path', abs)
+        e.dataTransfer?.setData('text/h84-vfs-paths', JSON.stringify(dragList))
       })
       if (entry.kind === 'directory' && cwd !== '/apps') {
         item.addEventListener('dragover', e => {
@@ -545,14 +710,8 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
           e.preventDefault()
           e.stopPropagation()
           item.style.border = '1px solid transparent'
-          const srcPath = e.dataTransfer?.getData('text/h84-vfs-path')
-          if (!srcPath || srcPath === abs) return
-          const baseName = srcPath.split('/').pop()
-          const dstPath = normalizeVfsPath(`${abs}/${baseName}`)
           try {
-            await kernel.vfs.move(srcPath, dstPath)
-            statusBar.textContent = en ? `Moved into ${entry.name}/` : `已移入 ${entry.name}/`
-            render()
+            await movePathsIntoDir(parseDragPaths(e.dataTransfer), abs)
           } catch (err) {
             statusBar.textContent = `ERR: ${err?.message || err}`
           }
@@ -562,8 +721,8 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       container.append(item)
     }
 
-    canvasEl.append(container)
-    statusBar.textContent = `${backend.toUpperCase()} · ${entries.length} ${en ? 'items' : '项'}`
+    canvasEl.replaceChildren(container)
+    updateStatusCount()
   }
 
   const unsubApps = kernel.apps.subscribe(() => {
@@ -588,7 +747,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       } else if (nextPath) {
         editingFile = null
         cwd = normalizeVfsPath(nextPath)
-        selectedPath = null
+        selectedPaths.clear()
         renamingPath = null
         render()
       }
