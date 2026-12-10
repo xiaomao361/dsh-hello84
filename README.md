@@ -2,11 +2,11 @@
   <img src="./icon.png" alt="Hello '84 Icon" width="112" height="112">
 </p>
 
-<h1 align="center">Hello '84（你好 84 · <code>dsh-hello84</code>）</h1>
+<h1 align="center">Hello '84 OS（你好 84 · <code>dsh-hello84</code>）</h1>
 
 <p align="center">
-  在 DeepSeek Harness（DSH）窗口角落养一台活着的 1984 复古 Macintosh 微内核小电脑。<br>
-  <strong>独立悬浮挂件</strong> · 统一 OPFS 硬盘 · <code>.h84</code> 应用生态 · WASI Worker · 零原生依赖<br>
+  在 DeepSeek Harness（DSH）窗口角落展开一台 1984 风格的 Macintosh。<br>
+  用 Finder 和 Terminal 管理文件，从 SoftDisk 安装应用，在 Mini DSH 浏览宿主会话。<br>
   <a href="https://h84.zhou-wei.com/">项目官网</a> · <a href="./docs/H84_APP_SPEC.md">.h84 开发规范</a> · <a href="https://h84.zhou-wei.com/registry.json">官方软件源</a>
 </p>
 
@@ -32,56 +32,52 @@ dsh plugin --profile web add dsh-hello84
 
 重新启动相应的 DSH，点击角落的小 Mac，在它的 Apple 菜单中选择 **About Hello '84…**，可查看已加载的插件版本。
 
-## 0.6.0 Hello '84 OS 升级亮点
+## 0.6.0 使用指南
 
-从 `0.6.0` 起，`dsh-hello84` 正式升级为 **100% 纯前端沙盒运行的微型操作系统（Hello '84 OS）**——插件本体收敛为稳定的 9 核 ROM 固件 + 浏览器微内核，新软件无需发版即可动态生长：
+Hello '84 OS 把桌面、Finder 和 Terminal 接到了同一块虚拟硬盘。展开角落的小 Mac，可以先从桌面文件、应用安装和 Mini DSH 开始。
 
-- **统一 OPFS 硬盘（五端实时共享）**：`/home`（含 `/home/Desktop`）、`/apps`、`/bin`、`/tmp` 持久化于浏览器原生 OPFS，**Terminal + Finder + 桌面 + `.h84` 应用 + WASI 二进制** 共享同一块硬盘（在终端 `echo "hi" > /home/Desktop/note.md`，桌面立刻出现图标）。
-- **`.h84` 零构建应用运行时 + Mini DSH App 工厂**：每个 `.h84` 应用运行在 `sandbox="allow-scripts"` 隔离沙盒中，自动注入 System 6 1-bit UI Kit（跟随 Classic / CRT Green / CRT Amber 配色）与权限受控的 `window.H84` SDK（`fs` / `ai` / `host` / `proc` / `ui`）。可直接让 **Mini DSH** 现场生成、安装、热重载与排错 `.h84` 应用。
-- **Web Worker WASI 运行时（`/bin/*.wasm`）**：零依赖实现 `wasi_snapshot_preview1`，在 Inline Blob Web Worker 中运行真实 `wasm32-wasip1` 二进制（支持 `wasm install-demo` / `wasm install <name> <url>` / 拖入 `.wasm` 到桌面，直接接入 Terminal 管道如 `cat /page/title | upper`）。
-- **真·Macintosh 鼠标桌面 & `Finder '84`**：桌面实时挂载 `/home/Desktop`，支持自由拖拽图标、空白处右键新建、鼠标拉框多选成组移动、窗口右下角经典 1984 拖拽缩放与 System 6 划动菜单栏；`Finder '84` 支持图标/列表双视图、拖拽移动、原地重命名与整盘 `.h84.dsk.json` 备份/恢复。
-- **SoftDisk 软盘商店 & 内置开发者指南**：内置 9 款官方 `.h84` 软盘（含 `1-bit Reader`、`Pomodoro`、`Chat Distiller`、`WASM Lab` 及迁出的 `DevKit`、`Calc`、`MacPaint`、`Mines`、`Floppy`），支持远程 `registry.json` 源与桌面拖拽 `.h84.json` 安装。首次展开会在桌面自动放置 `H84-DEV-GUIDE.md`（也可通过 Apple 菜单 → **开发者指南 (.h84 SDK)…** 打开，或直接阅读 [docs/H84_APP_SPEC.md](./docs/H84_APP_SPEC.md)）。
+### 在桌面与 Terminal 之间管理文件
 
-## 0.5.0 使用指南
+在 **Terminal** 输入下面的命令，桌面会出现 `hello.txt`。在 **Finder '84** 中打开 `/home/Desktop` 也能看到同一份文件。
 
-右击角落的小 Mac，选择 **控制面板（设置）**。展开后也可在桌面打开 **Control Panel**，或在 Terminal 输入 `open settings`。
+```sh
+echo "Hello '84" > /home/Desktop/hello.txt
+```
 
-- **32×32 四阶像素图标与 System 6 精雕**：桌面采用 32×32 无框像素剪影（含 Mini DSH 专属 DeepSeek 像素鲸鱼图标），Classic 1-bit 与暗色 CRT Green / CRT Amber 均配独立四阶调色板与点阵滚动条；激活窗口采用经典 6 道 1px 横纹标题栏。
-- **InnerLife 隐私收紧**：新增「允许后台调用模型」（默认关闭，旧版升级同样默认关闭），未勾选时后台仅走本地启发、零网络请求；开启「安静模式（DND）」会同时阻断弹窗气泡与后台模型请求。
-- **Terminal 2.0（`h84sh`）**：内置持久化 VFS（`/home/mac`、`/tmp`）、实时虚拟挂载（`/notes/` 双向同步 Note Pad、`/page/`、`/thoughts/`、`/apps/`）、管道 `|` 与重定向 `>`/`>>`、`vim`/`nano` 编辑器、开发者工具（`calc`/`base64`/`json`/`uuid`/`ts`/`hash`/`curl`/`copy`）以及 `matrix` 代码雨彩蛋。
-- **新增三款 DSH 本地精品应用（凑齐 2×6 12 宫格）**：
-  - **DevKit '84**：纯本地四合一极客工具箱（JSON 格式化/压缩/Key 排序、Base64/URL/JWT 解码/SHA-256、Regex 实时匹配、时间戳互转与 UUID 生成）。
-  - **Scrapbook '84**：跨会话 Prompt / 代码 / 链接 / 划词剪贴簿，支持搜索、过滤、置顶与一键填入 DSH 输入框或送入副脑。
-  - **Calculator '84**：经典 1984 计算器 + `DEC` / `HEX` / `BIN` 三进制实时互转 + 键盘直敲。
-- **外观与松弛**：12 款应用全面支持中英文；右击小 Mac 可选 **摸摸头 · 放空一下**，**Alarm Clock → 深呼吸 60s** 提供一分钟呼吸引导。
+桌面支持拖动图标、拉框多选和右键新建。Finder 可以在图标和列表视图间切换，拖拽移动文件，也可以把 `/home` 文件与 `/apps` 下的已安装应用导出为 `.h84.dsk.json` 备份。
 
-## 核心特性
+### 从 SoftDisk 安装应用
 
-- **1984 Macintosh 128K 机身与 3 套屏幕模式**
-  - 默认经典 **Classic 1-bit** 黑白像素（System 6/7 质感），一键切换 **CRT Green（荧光绿屏）** / **CRT Amber（琥珀屏）**。
-  - 首次展开播放致敬初代 Mac 的手写体 `hello.` 开机仪式（可跳过/关闭），内置 Web Audio 合成复古提示音（默认静音，一键开关）。
-- **活体迷你待机态与边缘吸附**
-  - 角落可拖拽的迷你像素小 Mac，拖近屏幕左右边缘自动贴边收起，不遮挡聊天区与发送按钮。
-  - 待机态自动轮播 1984 经典微屏（**Happy Mac** / **飞翔烤面包机** / **像素星海** / **实时像素时钟**）；干活时实时映射外部宿主 DSH 状态（转手表 / 滚动代码条 / 软驱红灯狂闪 / 待审批 Happy Mac 跳动 / 出错 Sad Mac `0F0064`）。
-- **InnerLife（内心剧场 & 主动冒泡）**
-  - 借鉴 ClaraCore InnerLife 的克制设计：静默观察外部 DSH 的任务收尾、报错、卡审批、长草稿停顿与 Note Pad 新记录。
-  - **零配置**走确定性本地启发。配置模型并开启「允许后台调用模型」后，可在空闲时调用模型生成思绪。待说思绪可通过 **1-bit 复古思绪气泡**展示，支持一键「填入主框 / 副脑深聊 / 存便签 / 忽略」。
-  - 模型可用 `[NO_SHARE]` 保持安静。思绪池最多容纳 8 条待说内容，7 天过期。主动气泡有冷却时间和每日上限。可选性格有松弛搭档、犀利搭档、冷静观察和 84 极客。
-- **12 款内置 1-bit 复古桌面应用**
-  1. **Mini DSH（宿主驾驶舱 & 旁路副脑）**：
-     - *宿主遥控（零配置）*：同步外部 DSH 会话列表、筛选/搜索、实时主会话微预览与 Scrapbook 快捷 Prompt 注入，一键填入或发送外部输入框。
-     - *旁路副脑（配 Key）*：支持 OpenAI / Anthropic 双协议、一键附带主会话脱敏上下文、1-bit 代码块渲染、回复直发主 DSH，并可调用 `write_note`、`set_alarm`、`fill_host_draft`、`read_host_chat`、`save_scrapbook`。
-  2. **InnerLife（内心剧场）**：管理自动琢磨、后台模型开关、性格与待说思绪。默认仅走本地启发；开启「安静」后，同时阻断主动气泡与后台模型请求。
-  3. **Terminal 2.0（`h84sh` 命令行）**：支持持久化 VFS、`/notes`/`/page`/`/thoughts`/`/apps` 挂载、管道与重定向、`vim`/`nano` 编辑器、开发者工具、Tab 路径补全与 `Ctrl+L/C/U/R`。
-  4. **DevKit '84（极客瑞士军刀）**：JSON 格式化/压缩/Key 排序、Base64/URL/JWT 本地解析/SHA-256、Regex 正则实时匹配、时间戳互转与 UUID 生成。
-  5. **Control Panel（统一控制面板）**：集中管理外观与声音、主模型与 InnerLife 独立模型配置（含测试连通），以及 InnerLife 自动观察、后台模型开关、安静模式、性格与冷却时间。
-  6. **Note Pad（经典翻页便签）**：左下角折角翻页，`localStorage` 持久化，支持与 Terminal `/notes/` 双向同步，一键注入外部 DSH 输入框。
-  7. **Scrapbook（跨会话剪贴簿）**：收纳常用 Prompt、代码片段、划词与链接，支持搜索、分类、置顶与一键填入主框。
-  8. **Floppy Disk（3.5 寸软盘导出）**：将当前会话已加载的内容导出为 Markdown 或 **1984 Macintosh 窗口风格 PNG 长图**。默认遮盖常见用户目录、Bearer 令牌及部分 API 密钥格式。
-  9. **Alarm Clock（复古闹钟）**：设置番茄钟、自定义倒计时或 60 秒呼吸练习，刷新后继续尚未到期的计时。可对任务完成、等待审批或出错开启提示音。
-  10. **MacPaint Lite**：1-bit 像素画板（画笔 / 喷枪 / 橡皮 / 存 PNG）。
-  11. **Minesweeper**：经典 9×9 扫雷（首击必安全，左键翻开、右键插旗）。
-  12. **Calculator '84**：经典 1984 计算器 + `DEC` / `HEX` / `BIN` 三进制实时互转 + 键盘直敲。
+打开桌面的 **SoftDisk → 官方软盘**，选择应用并点击 **安装**，桌面就会出现应用图标。DevKit、Calc、MacPaint、Mines 和 Floppy 从 `0.6.0` 起在这里安装。Floppy 将脱敏后的会话片段保存为 `/home/chat-export.md`。
+
+官方软盘还提供 1-bit Reader、Pomodoro、Chat Distiller 和 WASM Lab。可以在 SoftDisk 检查官方源更新，也可以把 `.h84.json` 应用包拖入桌面安装。
+
+### 使用内置应用
+
+| 应用 | 用途 |
+| --- | --- |
+| Mini DSH | 搜索、预览和切换宿主会话，或把内容填入主输入框。配置模型后可使用旁路副脑和 `.h84` App 工厂。 |
+| InnerLife | 查看宿主任务收尾、出错和等待审批时产生的思绪，可填入主框、存便签或继续与副脑对话。 |
+| Terminal | 用 `h84sh` 管理文件，使用管道、重定向、`vim` / `nano` 和 Tab 补全。`/notes/` 与 Note Pad 双向同步。 |
+| Finder '84 | 浏览、移动和重命名虚拟硬盘上的文件，备份个人文件和已安装应用。 |
+| SoftDisk | 安装、更新和导出 `.h84` 应用。 |
+| Control Panel | 管理外观、声音、模型连接和 InnerLife 设置。也可右击角落的小 Mac 或在 Terminal 输入 `open settings` 打开。 |
+| Note Pad | 翻页记便签，把内容填入 DSH 主输入框。 |
+| Scrapbook | 收藏、搜索和置顶常用提示词、代码片段及链接，随时填回主输入框。 |
+| Alarm | 设置番茄钟、自定义计时和任务状态提醒，也可做 60 秒呼吸练习。 |
+
+InnerLife 的「允许后台调用模型」默认关闭，后台观察使用本地规则。打开「安静模式（DND）」会暂停主动气泡和后台模型调用。小 Mac 仍会用像素表情显示宿主状态，支持 Classic 1-bit、CRT Green 和 CRT Amber 三套配色。
+
+### 开发 `.h84` 应用与运行 WASI
+
+`.h84` 应用用 HTML 和 manifest 打包，无需构建。应用在沙盒 iframe 中运行，可通过权限受控的 `window.H84` SDK 使用文件、宿主和模型能力。Mini DSH 可以生成、安装和重新加载应用。桌面的 `H84-DEV-GUIDE.md` 介绍了开发流程，也可从 Apple 菜单打开 **开发者指南 (.h84 SDK)…**。[.h84 应用规范](./docs/H84_APP_SPEC.md)
+
+虚拟硬盘优先使用浏览器的 OPFS。WASI 程序存放在 `/bin`，在 Web Worker 中运行，可接入 Terminal 管道。用下面的命令安装并运行内置示例。
+
+```sh
+wasm install-demo
+echo "hello 1984" | upper
+```
 
 ---
 
@@ -95,7 +91,8 @@ dsh plugin --profile web add dsh-hello84
 | `status` | 查看外部 DSH 会话状态与 InnerLife 运行概况 |
 | `ls [sessions\|notes\|thoughts\|apps]` | 列出外部会话、便签页、InnerLife 思绪或桌面应用 |
 | `cd <编号\|关键词>` | 切换外部 DSH 主会话 |
-| `open <app>` | 打开小 Mac 应用，如 `open settings`、`open notepad`、`open mines` |
+| `open <app>` | 打开内置应用，如 `open settings`、`open finder`、`open store` |
+| `h84 ls` / `h84 open <id>` | 查看或打开已安装的 `.h84` 应用 |
 | `draft <文本>` / `send <文本>` | 填入外部输入框 / 直接发给外部 DSH |
 | `ask <问题>` | 在终端内直连旁路副脑（需配 Key，支持工具调用） |
 | `think` | 立即触发一次 InnerLife 琢磨 |
