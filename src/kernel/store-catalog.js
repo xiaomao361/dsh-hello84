@@ -455,6 +455,7 @@ export const OFFICIAL_SOFTDISK_CATALOG = [
 ]
 
 export const DEFAULT_OFFICIAL_REGISTRIES = [
+  'https://h84.zhou-wei.com/registry.json',
   'https://cdn.jsdelivr.net/gh/xiaomao361/dsh-hello84@main/registry/registry.json',
   'https://raw.githubusercontent.com/xiaomao361/dsh-hello84/main/registry/registry.json',
 ]

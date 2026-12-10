@@ -48,6 +48,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "registry": "node scripts/build-registry.mjs",
+    "registry:deploy": "node scripts/deploy-registry.mjs",
     "test": "npm run build && node --test",
     "prepare": "npm run build",
     "preview": "node scripts/preview.mjs"
