@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom'
 import { createHello84Kernel } from '../src/kernel/index.js'
 import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
+import { createTerminalEngine } from '../src/apps/terminal.js'
 
 function flushAsync() {
   return new Promise(r => setTimeout(r, 30))
@@ -61,6 +62,41 @@ test('Desktop mounts /home/Desktop live, opens files in Finder editor, and Finde
     await widget.kernel.vfs.remove('/home/Desktop/todo.md')
     await flushAsync()
     assert.equal(widget.shadow.querySelector('.h84-desk-icon[data-desktop-file="/home/Desktop/todo.md"]'), null)
+
+    // Window should have classic 1984 resize handle
+    assert.ok(finderWin.querySelector('[data-win-resize]'), 'Window should render resize handle')
+  } finally {
+    widget.destroy()
+    dom.window.close()
+  }
+})
+
+test('Terminal shares unified OPFS VFS bidirectionally with Finder and Desktop', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://dsh.local/' })
+  const win = dom.window
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '')
+  try {
+    widget.setExpanded(true)
+    const term = createTerminalEngine({ win, bridge, kernel: widget.kernel })
+
+    // 1. Write from Terminal -> appears in kernel.vfs and mounts on Desktop
+    const writeRes = await term.execute('echo "hello unified" > /home/Desktop/from-term.md')
+    assert.equal(writeRes.exitCode, 0)
+    await flushAsync()
+
+    assert.equal(await widget.kernel.vfs.readText('/home/Desktop/from-term.md'), 'hello unified')
+    assert.ok(
+      widget.shadow.querySelector('.h84-desk-icon[data-desktop-file="/home/Desktop/from-term.md"]'),
+      'File written by Terminal should mount onto Desktop automatically'
+    )
+
+    // 2. Write from kernel.vfs (Finder/.h84) -> readable immediately in Terminal
+    await widget.kernel.vfs.writeText('/home/from-finder.txt', 'finder content 1984')
+    await flushAsync()
+    const readRes = await term.execute('cat /home/from-finder.txt')
+    assert.equal(readRes.exitCode, 0)
+    assert.equal(readRes.output, 'finder content 1984')
   } finally {
     widget.destroy()
     dom.window.close()

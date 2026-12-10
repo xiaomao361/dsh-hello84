@@ -212,7 +212,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
   }
   const sessionHistory = []
 
-  const vfs = createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames: APP_NAMES })
+  const vfs = createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames: APP_NAMES, kernelVfs: kernel.vfs })
 
   function getPrompt() {
     return `mac@84:${formatPromptPath(cwd, HOME_DIR)}$`
@@ -1078,6 +1078,9 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
   async function execute(rawInput, { signal } = {}) {
     const line = String(rawInput || '').trim()
     if (!line) return { output: '', exitCode: 0 }
+    if (!vfs.isHydrated?.()) {
+      await vfs.syncFromKernel?.()
+    }
     if (sessionHistory.at(-1) !== line) {
       sessionHistory.push(line)
       if (sessionHistory.length > MAX_TERM_HISTORY) sessionHistory.shift()
@@ -1127,6 +1130,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       if (pipeData) outputs.push(pipeData)
     }
 
+    await vfs.flushPendingWrites?.()
     return {
       clear: cleared,
       editor: editorReq,

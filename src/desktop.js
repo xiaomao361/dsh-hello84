@@ -642,7 +642,13 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     const body = doc.createElement('div')
     body.className = 'h84-win-body'
     if (instance?.element) body.append(instance.element)
-    winEl.append(bar, body)
+
+    const resizeHandle = doc.createElement('div')
+    resizeHandle.className = 'h84-win-resize'
+    resizeHandle.dataset.winResize = ''
+    resizeHandle.title = lang === 'en' ? 'Resize window' : '拖拽调整窗口大小'
+
+    winEl.append(bar, body, resizeHandle)
     windowsLayerEl.append(winEl)
     openWindows.set(appId, { el: winEl, titleEl, api: instance, destroy: instance?.destroy })
     focusWindow(winEl)
@@ -666,6 +672,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       const startY = e.clientY
       const origL = winEl.offsetLeft
       const origT = winEl.offsetTop
+      winEl.classList.add('is-dragging')
       const onMove = ev => {
         const nextL = Math.max(0, Math.min(windowsLayerEl.clientWidth - 90, origL + ev.clientX - startX))
         const nextT = Math.max(0, Math.min(windowsLayerEl.clientHeight - 36, origT + ev.clientY - startY))
@@ -673,6 +680,33 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         winEl.style.top = `${nextT}px`
       }
       const onUp = () => {
+        winEl.classList.remove('is-dragging')
+        win.removeEventListener('pointermove', onMove)
+        win.removeEventListener('pointerup', onUp)
+      }
+      win.addEventListener('pointermove', onMove)
+      win.addEventListener('pointerup', onUp)
+    })
+
+    resizeHandle.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      focusWindow(winEl)
+      const startX = e.clientX
+      const startY = e.clientY
+      const origW = parseFloat(winEl.style.width) || winEl.offsetWidth || width
+      const origH = parseFloat(winEl.style.height) || winEl.offsetHeight || height
+      const maxW = Math.max(240, (windowsLayerEl.clientWidth || 436) - winEl.offsetLeft - 4)
+      const maxH = Math.max(180, (windowsLayerEl.clientHeight || 360) - winEl.offsetTop - 4)
+      winEl.classList.add('is-resizing')
+      const onMove = ev => {
+        const nextW = Math.max(220, Math.min(maxW, Math.round(origW + ev.clientX - startX)))
+        const nextH = Math.max(170, Math.min(maxH, Math.round(origH + ev.clientY - startY)))
+        winEl.style.width = `${nextW}px`
+        winEl.style.height = `${nextH}px`
+      }
+      const onUp = () => {
+        winEl.classList.remove('is-resizing')
         win.removeEventListener('pointermove', onMove)
         win.removeEventListener('pointerup', onUp)
       }

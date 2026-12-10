@@ -683,6 +683,44 @@ button, input, textarea, select { font: inherit; color: inherit; }
   pointer-events: none;
   z-index: 15;
 }
+.h84-win-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 6;
+  border-top: 1px solid var(--h84-fg);
+  border-left: 1px solid var(--h84-fg);
+  background: var(--h84-surface, var(--h84-bg));
+}
+.h84-win-resize::before,
+.h84-win-resize::after {
+  content: '';
+  position: absolute;
+  border: 1px solid var(--h84-fg);
+}
+.h84-win-resize::before {
+  left: 2px;
+  top: 2px;
+  width: 6px;
+  height: 6px;
+}
+.h84-win-resize::after {
+  right: 2px;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  background: var(--h84-surface, var(--h84-bg));
+}
+.h84-win.is-shaded .h84-win-resize {
+  display: none;
+}
+.h84-win.is-dragging iframe,
+.h84-win.is-resizing iframe {
+  pointer-events: none;
+}
 .h84-desk-icon:hover .h84-desk-glyph {
   transform: translateY(-1px);
   filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.28));
