@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="classic">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hello '84 OS — 1984 Macintosh Microkernel inside DeepSeek Harness</title>
+  <meta name="description" content="在 DeepSeek Harness 角落养一台活着的 1984 复古 Macintosh 微内核操作系统：统一 OPFS 硬盘、.h84 零构建应用、Web Worker WASI、Finder '84 与 SoftDisk 软盘商店。" />
+  <style>
+    :root {
+      --bg: #d9d6cc;
+      --desk-a: #bdbab0;
+      --desk-b: #d6d3c9;
+      --surface: #ffffff;
+      --panel: #f4f3ee;
+      --fg: #111111;
+      --muted: #4b4b48;
+      --inv-bg: #111111;
+      --inv-fg: #ffffff;
+    }
+    :root[data-mode="green"] {
+      --bg: #040d06;
+      --desk-a: #0a1f0e;
+      --desk-b: #061509;
+      --surface: #07140a;
+      --panel: #0c2111;
+      --fg: #66ff88;
+      --muted: #3ea858;
+      --inv-bg: #66ff88;
+      --inv-fg: #07140a;
+    }
+    :root[data-mode="amber"] {
+      --bg: #110a02;
+      --desk-a: #241606;
+      --desk-b: #190f04;
+      --surface: #160e04;
+      --panel: #241707;
+      --fg: #ffbb44;
+      --muted: #b87c24;
+      --inv-bg: #ffbb44;
+      --inv-fg: #160e04;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--fg);
+      background-color: var(--desk-b);
+      background-image:
+        linear-gradient(45deg, var(--desk-a) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--desk-a) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--desk-a) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--desk-a) 75%);
+      background-size: 4px 4px;
+      background-position: 0 0, 0 2px, 2px -2px, -2px 0;
+      font: 13px/1.6 "Geneva", ui-monospace, SFMono-Regular, Menlo, monospace;
+      -webkit-font-smoothing: none;
+    }
+    .menubar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: 28px;
+      background: var(--surface);
+      border-bottom: 2px solid var(--fg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .menu-left, .menu-right { display: flex; align-items: center; gap: 12px; }
+    .menu-link { color: var(--fg); text-decoration: none; padding: 2px 6px; }
+    .menu-link:hover { background: var(--inv-bg); color: var(--inv-fg); }
+    .mode-btn {
+      border: 1.5px solid var(--fg);
+      background: var(--surface);
+      color: var(--fg);
+      font: inherit;
+      font-size: 11px;
+      padding: 1px 7px;
+      cursor: pointer;
+    }
+    .mode-btn.active { background: var(--inv-bg); color: var(--inv-fg); }
+    .wrap { max-width: 960px; margin: 22px auto 48px; padding: 0 16px; display: flex; flex-direction: column; gap: 18px; }
+    .win {
+      background: var(--surface);
+      border: 2px solid var(--fg);
+      box-shadow: 4px 4px 0 var(--fg);
+    }
+    .win-bar {
+      height: 26px;
+      border-bottom: 2px solid var(--fg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      background: repeating-linear-gradient(180deg, var(--surface) 0 2px, var(--fg) 2px 3px, var(--surface) 3px 5px);
+      padding: 0 10px;
+    }
+    .win-title {
+      background: var(--surface);
+      padding: 0 10px;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.5px;
+    }
+    .win-close {
+      position: absolute;
+      left: 8px;
+      width: 12px;
+      height: 12px;
+      border: 1.5px solid var(--fg);
+      background: var(--surface);
+    }
+    .win-body { padding: 18px; }
+    .hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: center; }
+    @media (max-width: 720px) { .hero { grid-template-columns: 1fr; } }
+    h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; letter-spacing: -0.5px; }
+    .badge {
+      display: inline-block;
+      border: 1.5px solid var(--fg);
+      background: var(--panel);
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .muted { color: var(--muted); }
+    .cmd-box {
+      border: 1.5px solid var(--fg);
+      background: var(--panel);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .cmd-box code { font-size: 12px; word-break: break-all; }
+    .btn {
+      border: 1.5px solid var(--fg);
+      background: var(--surface);
+      color: var(--fg);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      cursor: pointer;
+      box-shadow: 2px 2px 0 var(--fg);
+      text-decoration: none;
+      display: inline-block;
+    }
+    .btn:active { transform: translate(1px, 1px); box-shadow: none; }
+    .btn.primary { background: var(--inv-bg); color: var(--inv-fg); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+    .card {
+      border: 1.5px solid var(--fg);
+      background: var(--panel);
+      padding: 12px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 14px; }
+    .card p { margin: 0; font-size: 12px; color: var(--muted); }
+    .term-mock {
+      border: 2px solid var(--fg);
+      background: #0d0d0d;
+      color: #66ff88;
+      padding: 12px;
+      font-size: 11.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .disk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .disk-card {
+      border: 1.5px solid var(--fg);
+      background: var(--panel);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .disk-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+    .disk-perms { font-size: 10px; color: var(--muted); }
+    footer { text-align: center; font-size: 11px; color: var(--muted); padding: 8px 0 24px; }
+    footer a { color: var(--fg); }
+  </style>
+</head>
+<body>
+  <nav class="menubar">
+    <div class="menu-left">
+      <span> Hello '84 OS</span>
+      <a class="menu-link" href="#features">特性</a>
+      <a class="menu-link" href="#store">SoftDisk 软盘源</a>
+      <a class="menu-link" href="#develop">.h84 开发</a>
+      <a class="menu-link" href="https://github.com/xiaomao361/dsh-hello84" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
+    <div class="menu-right">
+      <button class="mode-btn active" data-set-mode="classic">1-bit</button>
+      <button class="mode-btn" data-set-mode="green">Green</button>
+      <button class="mode-btn" data-set-mode="amber">Amber</button>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <section class="win">
+      <div class="win-bar"><span class="win-close"></span><span class="win-title">MACINTOSH 128K · HELLO '84 OS v0.6.0</span></div>
+      <div class="win-body hero">
+        <div>
+          <span class="badge">DSH PLUGIN · OPFS MICROKERNEL · WASI · .H84</span>
+          <h1>在 DeepSeek Harness 角落养一台活着的 1984 小电脑</h1>
+          <p class="muted">
+            100% 纯前端浏览器沙盒运行、零原生依赖。内置统一 OPFS 硬盘、零构建 <code>.h84</code> 应用运行时、Web Worker WASI 运行时、<code>Finder '84</code> 文件管理器、<code>SoftDisk</code> 官方软盘商店与 Mini DSH 随身 App 工厂。
+          </p>
+          <div class="cmd-box">
+            <code id="install-cmd">dsh plugin --profile desktop add dsh-hello84</code>
+            <button class="btn primary" id="copy-cmd">复制</button>
+          </div>
+          <div class="actions">
+            <a class="btn primary" href="https://github.com/xiaomao361/dsh-hello84" target="_blank" rel="noreferrer">GitHub 仓库</a>
+            <a class="btn" href="https://www.npmjs.com/package/dsh-hello84" target="_blank" rel="noreferrer">npm 包</a>
+            <a class="btn" href="https://h84.zhou-wei.com/registry.json" target="_blank" rel="noreferrer">官方软件源 JSON</a>
+          </div>
+        </div>
+        <div class="term-mock">mac@84:~$ sysprobe
+  [OK] .h84 Sandbox (srcdoc)
+  [OK] Inline Blob Web Worker
+  [OK] WebAssembly (worker)
+  [OK] OPFS SyncHandle (WASI)
+
+mac@84:~$ wasm install-demo
+Installed /bin/wasi-hello.wasm (173 B)
+Installed /bin/upper.wasm (268 B)
+
+mac@84:~$ cat /page/title | upper
+HELLO '84 OS — DEEPSEEK HARNESS
+
+mac@84:~$ echo "hi" > /home/Desktop/note.md
+# 桌面实时出现 note.md 图标，双击 1-bit Reader 打开</div>
+      </div>
+    </section>
+
+    <section class="win" id="features">
+      <div class="win-bar"><span class="win-close"></span><span class="win-title">OS ARCHITECTURE · 9-CORE ROM + GROWABLE APPS</span></div>
+      <div class="win-body grid">
+        <div class="card">
+          <h3>1. 五端统一 OPFS 硬盘</h3>
+          <p><code>Terminal</code> + <code>Finder '84</code> + <code>/home/Desktop</code> 桌面 + <code>.h84</code> 应用 + WASI 二进制共享同一块浏览器原生 OPFS 持久化硬盘，支持整盘 <code>.h84.dsk.json</code> 备份与拖拽恢复。</p>
+        </div>
+        <div class="card">
+          <h3>2. .h84 零构建应用与文件关联</h3>
+          <p>每个 <code>.h84</code> 跑在隔离沙盒中，自动注入 System 6 1-bit UI Kit 与权限受控的 <code>window.H84</code> SDK（<code>fs/ai/host/proc/ui</code>），支持 <code>fileTypes</code> 后缀关联与右键打开方式。</p>
+        </div>
+        <div class="card">
+          <h3>3. Mini DSH 随身 App 工厂</h3>
+          <p>无需发插件版本——直接跟 Mini DSH 说你需要什么小工具，它会调用内置工具现场编写、安装、弹窗运行并在报错时自动读源码热修。</p>
+        </div>
+        <div class="card">
+          <h3>4. 零依赖 WASI Preview 1</h3>
+          <p>在独立 Inline Blob Web Worker 中运行 <code>/bin/*.wasm</code>（<code>wasm32-wasip1</code>），带超时强杀防卡死，无缝融入 Terminal 管道 <code>|</code> 与重定向。</p>
+        </div>
+        <div class="card">
+          <h3>5. 真·Macintosh 鼠标桌面</h3>
+          <p>桌面实时挂载 <code>/home/Desktop</code>，支持自由拖拽、拉框多选成组移动、空白处右键新建、窗口右下角经典 1984 缩放柄与 System 6 划动菜单栏。</p>
+        </div>
+        <div class="card">
+          <h3>6. 多源容灾 SoftDisk 商店</h3>
+          <p>国内自建高速镜像 <code>h84.zhou-wei.com</code> 第一顺位 + jsDelivr + GitHub Raw 自动容灾 + 离线内置目录兜底，一键检查更新并原地热更。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="win" id="store">
+      <div class="win-bar"><span class="win-close"></span><span class="win-title">SOFTDISK OFFICIAL REGISTRY · LIVE CATALOG</span></div>
+      <div class="win-body">
+        <p class="muted" id="reg-status" style="margin-top:0;">正在拉取官方软件源...</p>
+        <div class="disk-grid" id="disk-grid"></div>
+      </div>
+    </section>
+
+    <section class="win" id="develop">
+      <div class="win-bar"><span class="win-close"></span><span class="win-title">BUILD YOUR OWN .H84 APP IN 60 SECONDS</span></div>
+      <div class="win-body">
+        <p class="muted" style="margin-top:0;">
+          任何单文件 HTML 打包成 <code>h84-package/v1</code> JSON 软盘后，直接拖进小 Mac 桌面即可安装。完整规范见仓库 <a href="https://github.com/xiaomao361/dsh-hello84/blob/main/docs/H84_APP_SPEC.md" target="_blank" rel="noreferrer" style="color:var(--fg);font-weight:700;">docs/H84_APP_SPEC.md</a>，或在小 Mac 的 <strong>Apple 菜单 → 开发者指南 (.h84 SDK)…</strong> 直接查阅。
+        </p>
+        <div class="cmd-box" style="display:block;">
+          <code style="white-space:pre-wrap;display:block;">// window.H84 Syscall SDK (auto-injected)
+await H84.fs.write('/home/note.md', '# Hello 1984')
+const reply = await H84.ai.complete('Summarize this note')
+const chat  = await H84.host.getChat(6)
+const out   = await H84.proc.exec('upper', [], { stdin: 'hello wasi' })</code>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Hello '84 OS · MIT License · <a href="https://github.com/xiaomao361/dsh-hello84">xiaomao361/dsh-hello84</a> · Mirror: <a href="https://h84.zhou-wei.com/registry.json">h84.zhou-wei.com</a>
+  </footer>
+
+  <script>
+    for (const b of document.querySelectorAll('[data-set-mode]')) {
+      b.onclick = () => {
+        document.documentElement.dataset.mode = b.dataset.setMode
+        for (const x of document.querySelectorAll('[data-set-mode]')) x.classList.toggle('active', x === b)
+      }
+    }
+    document.getElementById('copy-cmd').onclick = async () => {
+      const cmd = document.getElementById('install-cmd').textContent
+      try {
+        await navigator.clipboard.writeText(cmd)
+        document.getElementById('copy-cmd').textContent = '已复制'
+        setTimeout(() => document.getElementById('copy-cmd').textContent = '复制', 1500)
+      } catch {}
+    }
+
+    const MIRRORS = [
+      './registry.json',
+      'https://h84.zhou-wei.com/registry.json',
+      'https://cdn.jsdelivr.net/gh/xiaomao361/dsh-hello84@main/registry/registry.json',
+    ]
+    async function loadCatalog() {
+      const status = document.getElementById('reg-status')
+      const grid = document.getElementById('disk-grid')
+      for (const url of MIRRORS) {
+        try {
+          const resp = await fetch(url)
+          if (!resp.ok) continue
+          const data = await resp.json()
+          if (!Array.isArray(data.apps)) continue
+          status.textContent = `已加载 ${data.apps.length} 款官方 .h84 软盘（源：${url}）`
+          grid.innerHTML = ''
+          for (const app of data.apps) {
+            const card = document.createElement('div')
+            card.className = 'disk-card'
+            const dlUrl = app.url ? new URL(app.url, new URL(url, location.href)).toString() : '#'
+            card.innerHTML = `
+              <div class="disk-top"><strong>${app.name}</strong><span class="muted">v${app.version || '1.0.0'}</span></div>
+              <div class="muted" style="font-size:11px;flex:1;">${app.description || ''}</div>
+              <div class="disk-perms">perms: ${(app.permissions || ['ui']).join(', ')}</div>
+              <div><a class="btn" style="font-size:11px;padding:2px 8px;" href="${dlUrl}" download="${app.id}.h84.json">下载 .h84.json</a></div>
+            `
+            grid.append(card)
+          }
+          return
+        } catch {}
+      }
+      status.textContent = '提示：打开小 Mac 里的 SoftDisk 商店即可一键安装全部 9 款官方软盘。'
+    }
+    loadCatalog()
+  </script>
+</body>
+</html>

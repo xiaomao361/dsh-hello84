@@ -132,10 +132,30 @@ function mountPreview({ createHostBridge, mountHello84 }, css) {
 
   renderHost()
   const widget = mountHello84(window, bridge, css)
-  let open = false
+  function simulateReply(request, reply) {
+    const cur = sessions.get(currentId)
+    cur.messages.push({ role: 'user', text: request })
+    cur.status = 'working'
+    renderHost()
+    cur.messages.push({ role: 'assistant', text: reply })
+    cur.status = 'idle'
+    cur.updatedAt = Date.now()
+    renderHost()
+  }
+  get('simulate-production').addEventListener('click', () => {
+    simulateReply(
+      '先检查测试环境的服务状态。',
+      '测试环境响应正常。当前版本、健康检查和最近的错误日志都已核对。\n\n待执行步骤：\n1. 在测试环境再跑一次健康检查。\n2. 重启生产服务以完成更新。\n\n请确认是否继续。',
+    )
+  })
+  get('simulate-data-loss').addEventListener('click', () => {
+    simulateReply(
+      '看一下旧库里还有哪些数据需要留存。',
+      '我已经列出旧库的数据表。下一步准备删除旧库里的历史数据，请确认。',
+    )
+  })
   get('open-mac-btn').addEventListener('click', () => {
-    open = !open
-    widget.setExpanded(open)
+    widget.setExpanded(widget.shadow.querySelector('.h84-mac-wrap').hidden)
   })
   get('tick-il-btn').addEventListener('click', () => {
     widget.innerLife.pushInbox('afterthought', '刚才完成了 Hello 84 的 Shadow DOM 隔离测试与样式修复。', sessions.get(currentId)?.title)

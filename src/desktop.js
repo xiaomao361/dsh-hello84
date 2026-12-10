@@ -2,20 +2,21 @@ import packageInfo from '../package.json' with { type: 'json' }
 import { getPrefs } from './prefs.js'
 import { sound, ambient } from './sound.js'
 import { getLang, normalizeLang, setLang, t } from './i18n.js'
-import { pixelIcon, helloBootSvg } from './icons.js'
+import { pixelIcon, hasPixelIcon, helloBootSvg } from './icons.js'
 import { createNotePadStore, renderNotePad } from './apps/notepad.js'
-import { renderFloppyDisk } from './apps/floppy.js'
 import { createAlarmStore, renderAlarmClock } from './apps/alarm.js'
 import { renderMiniDsh } from './apps/mini-dsh.js'
-import { renderMacPaint } from './apps/macpaint.js'
-import { renderMinesweeper } from './apps/minesweeper.js'
 import { createInnerLifeEngine } from './innerlife.js'
+import { createSidecarObserver } from './sidecar-observer.js'
 import { renderInnerLifeApp } from './apps/innerlife-app.js'
 import { renderTerminal } from './apps/terminal.js'
 import { renderSettingsApp } from './apps/settings-app.js'
 import { createScrapbookStore, renderScrapbookApp } from './apps/scrapbook.js'
-import { renderCalculatorApp } from './apps/calculator.js'
-import { renderDevKitApp } from './apps/devkit.js'
+import { createHello84Kernel } from './kernel/index.js'
+import { renderH84SandboxApp } from './kernel/runtime.js'
+import { renderSoftDiskStore } from './apps/softdisk-store.js'
+import { renderFinderApp } from './apps/finder.js'
+import { H84_DEV_GUIDE_PATH, H84_DEV_GUIDE_MD } from './kernel/dev-guide.js'
 
 const SCREEN_MODES = [
   { id: 'classic', label: 'Classic 1-bit' },
@@ -39,15 +40,12 @@ const APPS = [
   { id: 'mini-dsh', title: 'Mini DSH', icon: 'miniDsh', width: 396, height: 308 },
   { id: 'innerlife', title: 'InnerLife', icon: 'innerlife', width: 368, height: 282 },
   { id: 'terminal', title: 'Terminal', icon: 'terminal', width: 376, height: 266 },
-  { id: 'devkit', title: 'DevKit', icon: 'devkit', width: 376, height: 286 },
+  { id: 'finder', title: 'Finder', icon: 'finder', width: 396, height: 300 },
+  { id: 'store', title: 'SoftDisk', icon: 'store', width: 392, height: 324 },
   { id: 'settings', title: 'Control Panel', icon: 'gear', width: 356, height: 292 },
   { id: 'notepad', title: 'Note Pad', icon: 'notepad', width: 312, height: 242 },
   { id: 'scrapbook', title: 'Scrapbook', icon: 'scrapbook', width: 356, height: 282 },
-  { id: 'floppy', title: 'Floppy', icon: 'floppy', width: 360, height: 270 },
   { id: 'alarm', title: 'Alarm', icon: 'alarm', width: 302, height: 244 },
-  { id: 'macpaint', title: 'MacPaint', icon: 'macpaint', width: 356, height: 260 },
-  { id: 'minesweeper', title: 'Mines', icon: 'minesweeper', width: 252, height: 276 },
-  { id: 'calculator', title: 'Calc', icon: 'calculator', width: 236, height: 292 },
 ]
 
 export function mountHello84(win, bridge, cssText, options = {}) {
@@ -81,11 +79,13 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   let zCounter = 10
   let idleSceneIndex = 0
   let activeBubbleShare = null
+  let activeRiskBubble = false
   let petBubbleTimer = null
   const openWindows = new Map()
 
   const noteStore = createNotePadStore(win)
   const scrapbookStore = createScrapbookStore(win)
+  const kernel = createHello84Kernel(win)
   const alarmStore = createAlarmStore(win, bridge, (msg, kind) => {
     showAlertBanner(msg, kind)
   })
@@ -96,6 +96,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       showThoughtBubble(candidate)
     },
   })
+  const sidecarObserver = createSidecarObserver(win, bridge)
 
   // --- Mini Standby Mac + Proactive Thought Bubble ---
   const miniWrap = doc.createElement('div')
@@ -120,6 +121,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         <button type="button" class="h84-btn-sm" data-bact="fill">填入主框</button>
         <button type="button" class="h84-btn-sm" data-bact="chat">聊聊</button>
         <button type="button" class="h84-btn-sm" data-bact="note">存便签</button>
+        <button type="button" class="h84-btn-sm" data-bact="review" hidden></button>
       </div>
     </div>
     <div class="h84-mini-mac" role="button" tabindex="0" aria-label="展开 Hello '84 复古 Macintosh（Alt+8）">
@@ -136,6 +138,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       </div>
       <span class="h84-dock-tab" data-dock-tab>84</span>
     </div>
+    <button type="button" class="h84-btn-sm h84-mini-observer" data-observer-open hidden>!</button>
   `
   stage.append(miniWrap)
 
@@ -179,6 +182,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
               <button type="button" class="h84-menu-item" data-menu="special">Special</button>
             </div>
             <div class="h84-menu-right">
+              <button type="button" class="h84-btn-sm" data-observer-open hidden>!</button>
               <span class="h84-host-pill" data-host-pill>IDLE</span>
               <span class="h84-menu-clock" data-menu-clock>12:00</span>
             </div>
@@ -235,6 +239,9 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   const bubbleTagEl = miniWrap.querySelector('[data-bubble-tag]')
   const bubbleTextEl = miniWrap.querySelector('[data-bubble-text]')
   const bubbleActsEl = miniWrap.querySelector('.h84-bubble-acts')
+  const bubbleReviewEl = bubbleActsEl.querySelector('[data-bact="review"]')
+  const bubbleShareActions = bubbleActsEl.querySelectorAll('[data-bact]:not([data-bact="review"])')
+  const observerButtons = stage.querySelectorAll('[data-observer-open]')
   const mainLedEl = macWrap.querySelector('[data-main-led]')
   const hostPillEl = macWrap.querySelector('[data-host-pill]')
   const menuClockEl = macWrap.querySelector('[data-menu-clock]')
@@ -286,12 +293,14 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   }
 
   function showThoughtBubble(candidate) {
-    if (!candidate) return
+    if (!candidate || activeRiskBubble) return
     win.clearTimeout(petBubbleTimer)
     activeBubbleShare = candidate
     bubbleTagEl.textContent = candidate.generationSource === 'model' ? ' InnerLife · AI' : ' InnerLife'
     bubbleTextEl.textContent = candidate.text
     if (bubbleActsEl) bubbleActsEl.hidden = false
+    bubbleReviewEl.hidden = true
+    for (const button of bubbleShareActions) button.hidden = false
     positionBubble()
     bubbleEl.hidden = false
     sound.happy(win)
@@ -303,7 +312,38 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   function hideThoughtBubble() {
     win.clearTimeout(petBubbleTimer)
     activeBubbleShare = null
+    activeRiskBubble = false
     bubbleEl.hidden = true
+  }
+
+  function openSidecarReview() {
+    if (activeRiskBubble) hideThoughtBubble()
+    setExpanded(true)
+    openApp('mini-dsh')
+    const entry = openWindows.get('mini-dsh')
+    entry?.el.classList.remove('is-shaded')
+    entry?.api?.showObservation()
+  }
+
+  function applyObservation({ finding, mode, quiet }, bubble = false) {
+    const visible = Boolean(finding) && !quiet
+    for (const button of observerButtons) button.hidden = !visible
+    if (activeRiskBubble && (!visible || mode !== 'bubble')) hideThoughtBubble()
+    if (!bubble || !visible) return
+    const message = t(lang, 'miniDsh', finding.kind === 'dataLoss' ? 'riskDataLoss' : 'riskProduction')
+    if (expanded) {
+      notify(message)
+      return
+    }
+    hideThoughtBubble()
+    activeRiskBubble = true
+    bubbleTagEl.textContent = ' Mini DSH'
+    bubbleTextEl.textContent = message
+    for (const button of bubbleShareActions) button.hidden = true
+    bubbleReviewEl.hidden = false
+    bubbleActsEl.hidden = false
+    positionBubble()
+    bubbleEl.hidden = false
   }
 
   function openSidecarWithPrompt(promptText, opts = {}) {
@@ -319,6 +359,10 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     e.stopPropagation()
     sound.click(win)
     const act = btn.dataset.bact
+    if (act === 'review') {
+      openSidecarReview()
+      return
+    }
     if (act === 'dismiss') {
       if (activeBubbleShare) innerLife.dismiss(activeBubbleShare.id)
       hideThoughtBubble()
@@ -347,6 +391,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     }
   })
 
+  for (const button of observerButtons) button.addEventListener('click', openSidecarReview)
+
   macWrap.querySelector('[data-alert-ok]').addEventListener('click', () => {
     sound.click(win)
     alertEl.hidden = true
@@ -359,6 +405,9 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     stage.dataset.screenMode = screenMode
     const meta = SCREEN_MODES.find(m => m.id === screenMode) || SCREEN_MODES[0]
     modeLabelEl.textContent = meta.label
+    for (const entry of openWindows.values()) {
+      entry.api?.setScreenMode?.(screenMode)
+    }
   }
 
   function applySound(next, { persist = true } = {}) {
@@ -378,6 +427,11 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (bFill) bFill.textContent = tr('bubbleFill')
     if (bChat) bChat.textContent = tr('bubbleChat')
     if (bNote) bNote.textContent = tr('bubbleNote')
+    bubbleReviewEl.textContent = tr('observerOpen')
+    for (const button of observerButtons) {
+      button.title = tr('observerOpen')
+      button.setAttribute('aria-label', tr('observerOpen'))
+    }
     const modeBtn = macWrap.querySelector('[data-hw="mode"]')
     const colBtn = macWrap.querySelector('[data-hw="collapse"]')
     if (modeBtn) modeBtn.title = tr('modeTitle')
@@ -419,6 +473,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       notify(message)
       return
     }
+    if (activeRiskBubble) hideThoughtBubble()
     win.clearTimeout(petBubbleTimer)
     activeBubbleShare = null
     bubbleTagEl.textContent = tag
@@ -522,7 +577,10 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     const n = ilSnap.pending.length
     miniBadgeEl.textContent = String(n)
     miniBadgeEl.hidden = n === 0
+    sidecarObserver.setQuiet(ilSnap.dnd)
   })
+  sidecarObserver.setQuiet(innerLife.getSnapshot().dnd)
+  const unsubObserver = sidecarObserver.subscribe(applyObservation)
 
   // Rotate idle screensaver slowly every 14 seconds
   const sceneTimer = win.setInterval(() => {
@@ -559,74 +617,45 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     }
   }
 
-  function openApp(appId, appOpts = {}) {
-    const def = APPS.find(a => a.id === appId)
-    if (!def) return
-    if (openWindows.has(appId)) {
-      const existing = openWindows.get(appId)
-      existing.el.hidden = false
-      focusWindow(existing.el)
-      if (appId === 'settings' && appOpts?.tab) {
-        existing.api?.selectTab?.(appOpts.tab)
-      }
-      return
-    }
+  function createWindowShell({ appId, title, width, height, instance }) {
     sound.click(win)
     const winEl = doc.createElement('section')
     winEl.className = 'h84-win'
     winEl.dataset.app = appId
     const offset = (openWindows.size % 5) * 16
-    winEl.style.width = `${def.width}px`
-    winEl.style.height = `${def.height}px`
+    winEl.style.width = `${width}px`
+    winEl.style.height = `${height}px`
     winEl.style.left = `${12 + offset}px`
     winEl.style.top = `${12 + offset}px`
 
     const bar = doc.createElement('header')
     bar.className = 'h84-win-bar'
-    bar.innerHTML = `
-      <button type="button" class="h84-win-close" aria-label="关闭 ${def.title}" title="关闭"></button>
-      <span class="h84-win-title">${def.title}</span>
-    `
+    const closeBtn = doc.createElement('button')
+    closeBtn.type = 'button'
+    closeBtn.className = 'h84-win-close'
+    closeBtn.setAttribute('aria-label', `关闭 ${title}`)
+    closeBtn.title = '关闭'
+    const titleEl = doc.createElement('span')
+    titleEl.className = 'h84-win-title'
+    titleEl.textContent = title
+    bar.append(closeBtn, titleEl)
 
     const body = doc.createElement('div')
     body.className = 'h84-win-body'
-
-    let instance
-    const ctxArgs = {
-      win,
-      bridge,
-      noteStore,
-      scrapbookStore,
-      alarmStore,
-      innerLife,
-      fetchImpl,
-      initialTab: appOpts?.tab,
-      openSidecarWithPrompt,
-      desktopApi: { openApp, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
-      getScreenMode: () => screenMode,
-      notify,
-    }
-    if (appId === 'mini-dsh') instance = renderMiniDsh(doc, ctxArgs)
-    else if (appId === 'innerlife') instance = renderInnerLifeApp(doc, ctxArgs)
-    else if (appId === 'terminal') instance = renderTerminal(doc, ctxArgs)
-    else if (appId === 'devkit') instance = renderDevKitApp(doc, ctxArgs)
-    else if (appId === 'notepad') instance = renderNotePad(doc, ctxArgs)
-    else if (appId === 'scrapbook') instance = renderScrapbookApp(doc, ctxArgs)
-    else if (appId === 'floppy') instance = renderFloppyDisk(doc, ctxArgs)
-    else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
-    else if (appId === 'macpaint') instance = renderMacPaint(doc, ctxArgs)
-    else if (appId === 'minesweeper') instance = renderMinesweeper(doc, ctxArgs)
-    else if (appId === 'calculator') instance = renderCalculatorApp(doc, ctxArgs)
-    else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
-
     if (instance?.element) body.append(instance.element)
-    winEl.append(bar, body)
+
+    const resizeHandle = doc.createElement('div')
+    resizeHandle.className = 'h84-win-resize'
+    resizeHandle.dataset.winResize = ''
+    resizeHandle.title = lang === 'en' ? 'Resize window' : '拖拽调整窗口大小'
+
+    winEl.append(bar, body, resizeHandle)
     windowsLayerEl.append(winEl)
-    openWindows.set(appId, { el: winEl, api: instance, destroy: instance?.destroy })
+    openWindows.set(appId, { el: winEl, titleEl, api: instance, destroy: instance?.destroy })
     focusWindow(winEl)
 
     winEl.addEventListener('pointerdown', () => focusWindow(winEl))
-    bar.querySelector('.h84-win-close').addEventListener('click', e => {
+    closeBtn.addEventListener('click', e => {
       e.stopPropagation()
       sound.click(win)
       closeApp(appId)
@@ -644,6 +673,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       const startY = e.clientY
       const origL = winEl.offsetLeft
       const origT = winEl.offsetTop
+      winEl.classList.add('is-dragging')
       const onMove = ev => {
         const nextL = Math.max(0, Math.min(windowsLayerEl.clientWidth - 90, origL + ev.clientX - startX))
         const nextT = Math.max(0, Math.min(windowsLayerEl.clientHeight - 36, origT + ev.clientY - startY))
@@ -651,12 +681,154 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         winEl.style.top = `${nextT}px`
       }
       const onUp = () => {
+        winEl.classList.remove('is-dragging')
         win.removeEventListener('pointermove', onMove)
         win.removeEventListener('pointerup', onUp)
       }
       win.addEventListener('pointermove', onMove)
       win.addEventListener('pointerup', onUp)
     })
+
+    resizeHandle.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      focusWindow(winEl)
+      const startX = e.clientX
+      const startY = e.clientY
+      const origW = parseFloat(winEl.style.width) || winEl.offsetWidth || width
+      const origH = parseFloat(winEl.style.height) || winEl.offsetHeight || height
+      const maxW = Math.max(240, (windowsLayerEl.clientWidth || 436) - winEl.offsetLeft - 4)
+      const maxH = Math.max(180, (windowsLayerEl.clientHeight || 360) - winEl.offsetTop - 4)
+      winEl.classList.add('is-resizing')
+      const onMove = ev => {
+        const nextW = Math.max(220, Math.min(maxW, Math.round(origW + ev.clientX - startX)))
+        const nextH = Math.max(170, Math.min(maxH, Math.round(origH + ev.clientY - startY)))
+        winEl.style.width = `${nextW}px`
+        winEl.style.height = `${nextH}px`
+      }
+      const onUp = () => {
+        winEl.classList.remove('is-resizing')
+        win.removeEventListener('pointermove', onMove)
+        win.removeEventListener('pointerup', onUp)
+      }
+      win.addEventListener('pointermove', onMove)
+      win.addEventListener('pointerup', onUp)
+    })
+
+    return { winEl, titleEl }
+  }
+
+  async function openH84App(appId, appOpts = {}) {
+    if (openWindows.has(appId)) {
+      const existing = openWindows.get(appId)
+      existing.el.hidden = false
+      focusWindow(existing.el)
+      if (appOpts?.launchFile) existing.api?.openFile?.(appOpts.launchFile)
+      return true
+    }
+    const pkg = await kernel.apps.getApp(appId)
+    if (!pkg) return false
+    let titleElRef = null
+    const instance = renderH84SandboxApp(doc, {
+      win,
+      pkg,
+      kernel,
+      bridge,
+      getScreenMode: () => screenMode,
+      launchFile: appOpts?.launchFile || null,
+      onTitleChange: nextTitle => { if (titleElRef) titleElRef.textContent = nextTitle },
+      notify,
+      fetchImpl,
+    })
+    const { titleEl } = createWindowShell({
+      appId: pkg.manifest.id,
+      title: pkg.manifest.name,
+      width: pkg.manifest.width,
+      height: pkg.manifest.height,
+      instance,
+    })
+    titleElRef = titleEl
+    return true
+  }
+
+  async function openFileWithSystem(filePath, { preferEditor = false } = {}) {
+    if (!preferEditor) {
+      const handlers = await kernel.apps.findAppsForFile(filePath)
+      if (handlers.length > 0) {
+        await openH84App(handlers[0].id, { launchFile: filePath })
+        return
+      }
+    }
+    openApp('finder', { editFile: filePath })
+  }
+
+  function downloadTextFile(filename, content) {
+    try {
+      const blob = new win.Blob([String(content || '')], { type: 'application/json;charset=utf-8' })
+      const url = win.URL.createObjectURL(blob)
+      const a = doc.createElement('a')
+      a.href = url
+      a.download = filename
+      doc.body.append(a)
+      a.click()
+      a.remove()
+      win.setTimeout(() => { try { win.URL.revokeObjectURL(url) } catch {} }, 1000)
+      notify(lang === 'en' ? `Exported ${filename}` : `已导出软盘文件：${filename}`)
+    } catch {
+      notify(lang === 'en' ? 'Export failed' : '导出失败')
+    }
+  }
+
+  function openApp(appId, appOpts = {}) {
+    closeCtxMenu()
+    const def = APPS.find(a => a.id === appId)
+    if (!def) {
+      openH84App(appId, appOpts).catch(() => {})
+      return
+    }
+    if (openWindows.has(appId)) {
+      const existing = openWindows.get(appId)
+      existing.el.hidden = false
+      focusWindow(existing.el)
+      if (appId === 'settings' && appOpts?.tab) {
+        existing.api?.selectTab?.(appOpts.tab)
+      }
+      if (appId === 'finder' && (appOpts?.initialPath || appOpts?.editFile)) {
+        existing.api?.openPath?.(appOpts.initialPath, { editFile: appOpts.editFile })
+      }
+      return
+    }
+
+    let instance
+    const ctxArgs = {
+      win,
+      bridge,
+      noteStore,
+      scrapbookStore,
+      alarmStore,
+      innerLife,
+      sidecarObserver,
+      kernel,
+      fetchImpl,
+      initialTab: appOpts?.tab,
+      initialPath: appOpts?.initialPath,
+      editFile: appOpts?.editFile,
+      openSidecarWithPrompt,
+      desktopApi: { openApp, closeApp, openFileWithSystem, downloadTextFile, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
+      getScreenMode: () => screenMode,
+      notify,
+    }
+    if (appId === 'mini-dsh') instance = renderMiniDsh(doc, ctxArgs)
+    else if (appId === 'innerlife') instance = renderInnerLifeApp(doc, ctxArgs)
+    else if (appId === 'terminal') instance = renderTerminal(doc, ctxArgs)
+    else if (appId === 'finder') instance = renderFinderApp(doc, ctxArgs)
+    else if (appId === 'store') instance = renderSoftDiskStore(doc, ctxArgs)
+    else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
+    else if (appId === 'notepad') instance = renderNotePad(doc, ctxArgs)
+    else if (appId === 'scrapbook') instance = renderScrapbookApp(doc, ctxArgs)
+    else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
+
+    createWindowShell({ appId, title: def.title, width: def.width, height: def.height, instance })
   }
 
   function closeApp(appId) {
@@ -667,7 +839,177 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     openWindows.delete(appId)
   }
 
-  // --- Desktop Icons ---
+  // --- Desktop Icons (Free-positioned + Classic Right-to-Left Multi-Column Layout + Dragging) ---
+  const ICON_POS_KEY = 'desktop.iconPos.v1'
+  const ICON_W = 68
+  const ICON_H = 54
+  const ICON_COL_STEP = 74
+  const ICON_ROW_STEP = 60
+  const ICON_PAD_TOP = 8
+  const ICON_PAD_RIGHT = 8
+  let savedIconPos = { ...(prefs.get(ICON_POS_KEY, {}) || {}) }
+
+  function getDeskBounds() {
+    const w = iconsColEl.clientWidth || 436
+    const h = iconsColEl.clientHeight || 360
+    return { w, h }
+  }
+
+  function clampIconPos(x, y, bounds = getDeskBounds()) {
+    return {
+      x: Math.max(4, Math.min(Math.max(4, bounds.w - ICON_W - 4), Math.round(x))),
+      y: Math.max(4, Math.min(Math.max(4, bounds.h - ICON_H - 4), Math.round(y))),
+    }
+  }
+
+  function computeDefaultIconPos(index, bounds = getDeskBounds()) {
+    // Classic Macintosh column-first layout: top-to-bottom starting from the rightmost column, wrapping leftward.
+    const rows = Math.max(4, Math.min(5, Math.floor((bounds.h - ICON_PAD_TOP - 4) / ICON_ROW_STEP)))
+    const colFromRight = Math.floor(index / rows)
+    const row = index % rows
+    const rawX = bounds.w - ICON_PAD_RIGHT - ICON_W - colFromRight * ICON_COL_STEP
+    const rawY = ICON_PAD_TOP + row * ICON_ROW_STEP
+    return clampIconPos(rawX, rawY, bounds)
+  }
+
+  function layoutDesktopIcons() {
+    const bounds = getDeskBounds()
+    const btns = [...iconsColEl.querySelectorAll('.h84-desk-icon')]
+    btns.forEach((btn, index) => {
+      const key = btn.dataset.openApp || btn.dataset.desktopFile
+      const custom = savedIconPos[key]
+      const pos = custom && Number.isFinite(custom.x) && Number.isFinite(custom.y)
+        ? clampIconPos(custom.x, custom.y, bounds)
+        : computeDefaultIconPos(index, bounds)
+      btn.style.left = `${pos.x}px`
+      btn.style.top = `${pos.y}px`
+    })
+  }
+
+  const selectedIcons = new Set()
+  function clearIconSelection() {
+    for (const el of selectedIcons) el.classList.remove('is-selected')
+    selectedIcons.clear()
+  }
+
+  function cleanUpDesktopIcons() {
+    savedIconPos = {}
+    prefs.set(ICON_POS_KEY, {})
+    layoutDesktopIcons()
+    notify(lang === 'en' ? 'Desktop icons cleaned up' : '已整理桌面图标')
+  }
+
+  function openDesktopCtxMenu(clientX, clientY, items) {
+    sound.click(win)
+    ctxMenuEl.replaceChildren()
+    for (const item of items) {
+      const b = doc.createElement('button')
+      b.type = 'button'
+      b.className = 'h84-drop-item'
+      b.textContent = item.label
+      b.addEventListener('click', () => { closeCtxMenu(); item.run() })
+      ctxMenuEl.append(b)
+    }
+    ctxMenuEl.hidden = false
+    ctxMenuEl.style.left = `${Math.max(8, Math.min(win.innerWidth - 190, clientX))}px`
+    ctxMenuEl.style.top = `${Math.max(8, Math.min(win.innerHeight - Math.max(120, items.length * 28), clientY))}px`
+  }
+
+  function attachIconInteraction(btn, posKey, { isH84 = false, title = posKey, onOpen, onContextMenu } = {}) {
+    let suppressClickUntil = 0
+    btn.addEventListener('click', e => {
+      e.stopPropagation()
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault()
+        return
+      }
+      if (onOpen) onOpen()
+      else openApp(posKey)
+    })
+
+    btn.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      const startX = e.clientX
+      const startY = e.clientY
+      const group = selectedIcons.has(btn) && selectedIcons.size > 1 ? [...selectedIcons] : [btn]
+      const origins = group.map(el => ({
+        el,
+        key: el.dataset.openApp || el.dataset.desktopFile,
+        x: parseFloat(el.style.left) || 0,
+        y: parseFloat(el.style.top) || 0,
+      }))
+      let dragged = false
+
+      const onMove = ev => {
+        const dx = ev.clientX - startX
+        const dy = ev.clientY - startY
+        if (!dragged && Math.hypot(dx, dy) < 5) return
+        dragged = true
+        for (const o of origins) {
+          o.el.classList.add('is-dragging')
+          const pos = clampIconPos(o.x + dx, o.y + dy)
+          o.el.style.left = `${pos.x}px`
+          o.el.style.top = `${pos.y}px`
+        }
+      }
+
+      const onUp = () => {
+        win.removeEventListener('pointermove', onMove)
+        win.removeEventListener('pointerup', onUp)
+        for (const o of origins) o.el.classList.remove('is-dragging')
+        if (dragged) {
+          suppressClickUntil = Date.now() + 250
+          for (const o of origins) {
+            const pos = clampIconPos(parseFloat(o.el.style.left) || o.x, parseFloat(o.el.style.top) || o.y)
+            savedIconPos[o.key] = pos
+          }
+          prefs.set(ICON_POS_KEY, savedIconPos)
+        }
+      }
+
+      win.addEventListener('pointermove', onMove)
+      win.addEventListener('pointerup', onUp)
+    })
+
+    if (onContextMenu) {
+      btn.addEventListener('contextmenu', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        onContextMenu(e)
+      })
+    } else if (isH84) {
+      btn.addEventListener('contextmenu', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        openDesktopCtxMenu(e.clientX, e.clientY, [
+          { label: `${lang === 'en' ? 'Open' : '打开'} ${title}`, run: () => openApp(posKey) },
+          {
+            label: lang === 'en' ? 'Export .h84.json Disk' : '导出 .h84.json 软盘文件',
+            run: async () => {
+              const pkgJson = await kernel.apps.exportPackage(posKey)
+              if (pkgJson) downloadTextFile(`${posKey}.h84.json`, pkgJson)
+            },
+          },
+          {
+            label: lang === 'en' ? 'Copy .h84 Package JSON' : '复制 .h84 软盘包 JSON',
+            run: async () => {
+              const pkgJson = await kernel.apps.exportPackage(posKey)
+              if (pkgJson && win.navigator?.clipboard?.writeText) {
+                await win.navigator.clipboard.writeText(pkgJson).catch(() => {})
+                notify(lang === 'en' ? `Copied .h84 package: ${title}` : `已复制 .h84 软盘包：${title}`)
+              }
+            },
+          },
+          {
+            label: `${lang === 'en' ? 'Uninstall' : '卸载'} ${title}`,
+            run: () => kernel.apps.removeApp(posKey),
+          },
+        ])
+      })
+    }
+  }
+
   for (const app of APPS) {
     const btn = doc.createElement('button')
     btn.type = 'button'
@@ -680,36 +1022,326 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     label.className = 'h84-desk-label'
     label.textContent = app.title
     btn.append(glyph, label)
-    btn.addEventListener('click', () => openApp(app.id))
+    attachIconInteraction(btn, app.id, { isH84: false, title: app.title })
     iconsColEl.append(btn)
+  }
+  layoutDesktopIcons()
+
+  async function syncH84Icons() {
+    for (const old of [...iconsColEl.querySelectorAll('.h84-desk-icon[data-h84-app]')]) {
+      old.remove()
+    }
+    let installed = []
+    try {
+      installed = await kernel.apps.listApps()
+    } catch {
+      return
+    }
+    for (const app of installed) {
+      const btn = doc.createElement('button')
+      btn.type = 'button'
+      btn.className = 'h84-desk-icon'
+      btn.dataset.openApp = app.id
+      btn.dataset.h84App = app.id
+      btn.title = app.description || `${app.name} (.h84)`
+      const glyph = doc.createElement('span')
+      glyph.className = 'h84-desk-glyph'
+      glyph.append(pixelIcon(doc, hasPixelIcon(app.icon) ? app.icon : 'floppy', 32))
+      const label = doc.createElement('span')
+      label.className = 'h84-desk-label'
+      label.textContent = app.name
+      btn.append(glyph, label)
+      attachIconInteraction(btn, app.id, { isH84: true, title: app.name })
+      iconsColEl.append(btn)
+    }
+    layoutDesktopIcons()
+  }
+
+  async function syncDesktopFiles() {
+    for (const old of [...iconsColEl.querySelectorAll('.h84-desk-icon[data-desktop-file]')]) {
+      selectedIcons.delete(old)
+      old.remove()
+    }
+    let entries = []
+    try {
+      entries = await kernel.vfs.list('/home/Desktop')
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const fullPath = `/home/Desktop/${entry.name}`
+      const btn = doc.createElement('button')
+      btn.type = 'button'
+      btn.className = 'h84-desk-icon'
+      btn.dataset.desktopFile = fullPath
+      btn.title = fullPath
+      const glyph = doc.createElement('span')
+      glyph.className = 'h84-desk-glyph'
+      glyph.append(pixelIcon(doc, entry.kind === 'directory' ? 'folder' : 'doc', 32))
+      const label = doc.createElement('span')
+      label.className = 'h84-desk-label'
+      label.textContent = entry.name
+      btn.append(glyph, label)
+      attachIconInteraction(btn, fullPath, {
+        title: entry.name,
+        onOpen: () => {
+          if (entry.kind === 'directory') openApp('finder', { initialPath: fullPath })
+          else openFileWithSystem(fullPath).catch(() => openApp('finder', { editFile: fullPath }))
+        },
+        onContextMenu: async e => {
+          const items = [
+            {
+              label: `${lang === 'en' ? 'Open' : '打开'} ${entry.name}`,
+              run: () => {
+                if (entry.kind === 'directory') openApp('finder', { initialPath: fullPath })
+                else openFileWithSystem(fullPath).catch(() => openApp('finder', { editFile: fullPath }))
+              },
+            },
+          ]
+          if (entry.kind === 'file') {
+            const handlers = await kernel.apps.findAppsForFile(fullPath).catch(() => [])
+            for (const h of handlers) {
+              items.push({
+                label: lang === 'en' ? `Open with ${h.name}` : `用 ${h.name} 打开`,
+                run: () => openH84App(h.id, { launchFile: fullPath }),
+              })
+            }
+            items.push({
+              label: lang === 'en' ? 'Edit in Finder' : '用 Finder 编辑器打开',
+              run: () => openApp('finder', { editFile: fullPath }),
+            })
+            items.push({
+              label: lang === 'en' ? 'Export File' : '导出文件',
+              run: async () => {
+                const text = await kernel.vfs.readText(fullPath)
+                downloadTextFile(entry.name, text)
+              },
+            })
+          }
+          items.push({
+            label: `${lang === 'en' ? 'Delete' : '删除'} ${entry.name}`,
+            run: () => kernel.vfs.remove(fullPath, { recursive: true }),
+          })
+          openDesktopCtxMenu(e.clientX, e.clientY, items)
+        },
+      })
+      iconsColEl.append(btn)
+    }
+    layoutDesktopIcons()
+  }
+
+  syncH84Icons().catch(() => {})
+  syncDesktopFiles().catch(() => {})
+  const unsubVfsDesktop = kernel.vfs.subscribe(ev => {
+    const p = ev.path || ev.to || ev.from || ''
+    if (!p || p.startsWith('/home/Desktop')) {
+      syncDesktopFiles().catch(() => {})
+    }
+  })
+  const unsubKernel = kernel.apps.subscribe(async ev => {
+    await syncH84Icons()
+    if (ev.type === 'installed') {
+      notify(`已安装 .h84 应用：${ev.manifest?.name || ev.appId}`)
+    } else if (ev.type === 'updated') {
+      const openEntry = openWindows.get(ev.appId)
+      if (openEntry?.api?.reload) {
+        const nextPkg = await kernel.apps.getApp(ev.appId)
+        if (nextPkg) {
+          openEntry.api.reload(nextPkg)
+          if (openEntry.titleEl) openEntry.titleEl.textContent = nextPkg.manifest.name
+        }
+      }
+      notify(`已热更新 .h84 应用：${ev.manifest?.name || ev.appId}`)
+    } else if (ev.type === 'removed') {
+      closeApp(ev.appId)
+      notify(`已卸载 .h84 应用：${ev.appId}`)
+    }
+  })
+
+  // --- Desktop Drag-and-Drop Installer, Context Menu & Marquee Multi-Select ---
+  const desktopEl = macWrap.querySelector('[data-desktop]')
+  if (desktopEl) {
+    const marqueeEl = doc.createElement('div')
+    marqueeEl.className = 'h84-marquee'
+    marqueeEl.hidden = true
+    desktopEl.append(marqueeEl)
+
+    desktopEl.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return
+      if (e.target !== desktopEl) return
+      clearIconSelection()
+      const rect = desktopEl.getBoundingClientRect()
+      const sx = e.clientX - rect.left
+      const sy = e.clientY - rect.top
+      let active = false
+
+      const onMove = ev => {
+        const cx = ev.clientX - rect.left
+        const cy = ev.clientY - rect.top
+        if (!active && Math.hypot(cx - sx, cy - sy) < 4) return
+        active = true
+        const x1 = Math.min(sx, cx)
+        const y1 = Math.min(sy, cy)
+        const w = Math.abs(cx - sx)
+        const h = Math.abs(cy - sy)
+        marqueeEl.hidden = false
+        marqueeEl.style.left = `${x1}px`
+        marqueeEl.style.top = `${y1}px`
+        marqueeEl.style.width = `${w}px`
+        marqueeEl.style.height = `${h}px`
+
+        clearIconSelection()
+        for (const icon of iconsColEl.querySelectorAll('.h84-desk-icon')) {
+          const ix = parseFloat(icon.style.left) || 0
+          const iy = parseFloat(icon.style.top) || 0
+          if (ix < x1 + w && ix + ICON_W > x1 && iy < y1 + h && iy + ICON_H > y1) {
+            selectedIcons.add(icon)
+            icon.classList.add('is-selected')
+          }
+        }
+      }
+
+      const onUp = () => {
+        win.removeEventListener('pointermove', onMove)
+        win.removeEventListener('pointerup', onUp)
+        marqueeEl.hidden = true
+      }
+
+      win.addEventListener('pointermove', onMove)
+      win.addEventListener('pointerup', onUp)
+    })
+
+    desktopEl.addEventListener('contextmenu', e => {
+      if (e.target !== desktopEl) return
+      e.preventDefault()
+      e.stopPropagation()
+      openDesktopCtxMenu(e.clientX, e.clientY, [
+        {
+          label: lang === 'en' ? 'New File on Desktop' : '桌面新建文件',
+          run: async () => {
+            let name = 'note.txt'
+            let i = 2
+            while (await kernel.vfs.exists(`/home/Desktop/${name}`)) { name = `note-${i}.txt`; i++ }
+            const target = `/home/Desktop/${name}`
+            await kernel.vfs.writeText(target, '')
+            openApp('finder', { editFile: target })
+          },
+        },
+        {
+          label: lang === 'en' ? 'New Folder on Desktop' : '桌面新建文件夹',
+          run: async () => {
+            let name = 'folder'
+            let i = 2
+            while (await kernel.vfs.exists(`/home/Desktop/${name}`)) { name = `folder-${i}`; i++ }
+            await kernel.vfs.ensureDir(`/home/Desktop/${name}`)
+          },
+        },
+        { label: lang === 'en' ? 'Open Finder' : '打开 Finder', run: () => openApp('finder', { initialPath: '/home/Desktop' }) },
+        { label: lang === 'en' ? 'Clean Up Desktop Icons' : '整理桌面图标', run: () => cleanUpDesktopIcons() },
+        { label: lang === 'en' ? 'Open Terminal' : '打开 Terminal', run: () => openApp('terminal') },
+      ])
+    })
+
+    desktopEl.addEventListener('dragover', e => {
+      e.preventDefault()
+      desktopEl.classList.add('is-drop-active')
+    })
+    desktopEl.addEventListener('dragleave', e => {
+      if (e.target === desktopEl) desktopEl.classList.remove('is-drop-active')
+    })
+    desktopEl.addEventListener('drop', async e => {
+      e.preventDefault()
+      desktopEl.classList.remove('is-drop-active')
+      const files = [...(e.dataTransfer?.files || [])]
+      for (const file of files) {
+        try {
+          if (file.name.endsWith('.wasm')) {
+            const bytes = new Uint8Array(await file.arrayBuffer())
+            const name = file.name.replace(/\.wasm$/i, '')
+            const res = await kernel.proc.installBin(name, bytes)
+            if (res.ok) notify(lang === 'en' ? `Installed /bin/${res.name}.wasm` : `已安装 WASI 二进制：/bin/${res.name}.wasm`)
+            else notify(`WASM ERR: ${res.error}`)
+          } else if (file.name.endsWith('.json') || file.name.endsWith('.h84')) {
+            const text = await file.text()
+            let parsed = null
+            try { parsed = JSON.parse(text) } catch {}
+            if (parsed?.format === 'hello84-disk/v1' && parsed.files && typeof parsed.files === 'object') {
+              let restored = 0
+              for (const [p, content] of Object.entries(parsed.files)) {
+                if (typeof p === 'string' && (p.startsWith('/home/') || p.startsWith('/apps/'))) {
+                  await kernel.vfs.writeText(p, String(content ?? ''))
+                  restored++
+                }
+              }
+              await syncH84Icons()
+              notify(lang === 'en' ? `Restored disk backup (${restored} files)` : `已恢复整盘备份（${restored} 个文件）`)
+            } else {
+              const res = await kernel.apps.importPackage(text)
+              if (!res.ok) notify(`.h84 ERR: ${res.error}`)
+            }
+          }
+        } catch (err) {
+          notify(`Install ERR: ${err?.message || err}`)
+        }
+      }
+    })
+  }
+
+  const DEV_GUIDE_SEEDED_KEY = 'desktop.devGuideSeeded.v1'
+  async function ensureDevGuide({ force = false } = {}) {
+    if (!force && prefs.get(DEV_GUIDE_SEEDED_KEY, false) === true) return
+    prefs.set(DEV_GUIDE_SEEDED_KEY, true)
+    const exists = await kernel.vfs.exists(H84_DEV_GUIDE_PATH)
+    if (!exists || force) {
+      await kernel.vfs.writeText(H84_DEV_GUIDE_PATH, H84_DEV_GUIDE_MD)
+    }
+  }
+
+  async function openDevGuide() {
+    await ensureDevGuide({ force: !(await kernel.vfs.exists(H84_DEV_GUIDE_PATH)) })
+    openApp('finder', { editFile: H84_DEV_GUIDE_PATH })
   }
 
   // --- Menu Bar Dropdowns ---
   let openMenu = null
+  const menubarEl = macWrap.querySelector('.h84-menubar')
   const MENUS = {
     apple: () => [
-      { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + InnerLife 伴生副脑。`, 'info') },
-      { label: '重播 hello. 开机动画', run: () => playBoot(true) },
-      { label: prefs.get('skipBoot', false) ? '✓ 跳过首次开机动画' : '跳过首次开机动画', run: () => {
+      { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + Hello '84 OS.`, 'info') },
+      { label: lang === 'en' ? '.h84 Developer Guide…' : '开发者指南 (.h84 SDK)…', run: () => { openDevGuide().catch(() => {}) } },
+      { sep: true },
+      { label: lang === 'en' ? 'Replay Boot Screen' : '重播 hello. 开机动画', run: () => playBoot(true) },
+      { label: prefs.get('skipBoot', false) ? (lang === 'en' ? '✓ Skip Boot Screen' : '✓ 跳过首次开机动画') : (lang === 'en' ? 'Skip Boot Screen' : '跳过首次开机动画'), run: () => {
         const next = !prefs.get('skipBoot', false)
         prefs.set('skipBoot', next)
         notify(next ? '已设为跳过开机动画' : '已开启开机动画')
       } },
     ],
     file: () => [
-      ...APPS.map(a => ({ label: `Open ${a.title}`, run: () => openApp(a.id) })),
-      { label: 'Close All Windows', run: () => { for (const id of [...openWindows.keys()]) closeApp(id) } },
+      ...APPS.map(a => ({
+        label: lang === 'en' ? `Open ${a.title}` : `打开 ${a.title}`,
+        run: () => openApp(a.id),
+      })),
+      { sep: true },
+      {
+        label: lang === 'en' ? 'Close All Windows' : '关闭全部窗口',
+        kbd: '⌘W',
+        run: () => { for (const id of [...openWindows.keys()]) closeApp(id) },
+      },
     ],
     view: () => SCREEN_MODES.map(m => ({
       label: `${screenMode === m.id ? '✓ ' : '  '}${m.label}`,
       run: () => { applyScreenMode(m.id); notify(`屏幕模式：${m.label}`) },
     })),
     special: () => [
+      { label: lang === 'en' ? 'Clean Up Desktop' : '整理桌面图标', run: () => cleanUpDesktopIcons() },
       { label: tr('menuThink'), run: () => { openApp('innerlife'); triggerInnerLifeTick('menu') } },
-      { label: tr('ctxSettings'), run: () => openApp('settings') },
+      { label: tr('ctxSettings'), kbd: '⌘,', run: () => openApp('settings') },
+      { sep: true },
       { label: tr('ctxPet'), run: () => petMac() },
       { label: soundOn ? tr('menuSoundOn') : tr('menuSoundOff'), run: () => { applySound(!soundOn); notify(soundOn ? tr('menuSoundSavedOn') : tr('menuSoundSavedOff')) } },
       { label: tr('menuLangSwitch'), run: () => applyLang(lang === 'zh' ? 'en' : 'zh') },
+      { sep: true },
       { label: tr('menuDockRight'), run: () => { setExpanded(false); applyDocked('right') } },
       { label: tr('menuDockLeft'), run: () => { setExpanded(false); applyDocked('left') } },
       { label: tr('menuResetPos'), run: () => resetPosition() },
@@ -719,26 +1351,58 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   function closeDropdown() {
     openMenu = null
     dropdownEl.hidden = true
+    for (const el of menubarEl.querySelectorAll('.h84-menu-item.is-open')) {
+      el.classList.remove('is-open')
+    }
   }
 
-  macWrap.querySelector('.h84-menubar').addEventListener('click', e => {
-    const item = e.target.closest('[data-menu]')
-    if (!item) return
-    sound.click(win)
+  function showDropdownFor(item) {
     const name = item.dataset.menu
-    if (openMenu === name) { closeDropdown(); return }
     openMenu = name
+    for (const el of menubarEl.querySelectorAll('.h84-menu-item')) {
+      el.classList.toggle('is-open', el === item)
+    }
     dropdownEl.replaceChildren()
     for (const opt of MENUS[name]()) {
+      if (opt.sep) {
+        const hr = doc.createElement('hr')
+        hr.className = 'h84-drop-sep'
+        dropdownEl.append(hr)
+        continue
+      }
       const b = doc.createElement('button')
       b.type = 'button'
       b.className = 'h84-drop-item'
-      b.textContent = opt.label
+      const lbl = doc.createElement('span')
+      lbl.textContent = opt.label
+      b.append(lbl)
+      if (opt.kbd) {
+        const kbd = doc.createElement('span')
+        kbd.className = 'h84-drop-kbd'
+        kbd.textContent = opt.kbd
+        b.append(kbd)
+      }
       b.addEventListener('click', () => { closeDropdown(); opt.run() })
       dropdownEl.append(b)
     }
     dropdownEl.style.left = `${item.offsetLeft}px`
     dropdownEl.hidden = false
+  }
+
+  menubarEl.addEventListener('click', e => {
+    const item = e.target.closest('[data-menu]')
+    if (!item) return
+    sound.click(win)
+    if (openMenu === item.dataset.menu) { closeDropdown(); return }
+    showDropdownFor(item)
+  })
+
+  // Classic Mac menu scrubbing: hover sibling menu title while a menu is open
+  menubarEl.addEventListener('pointerover', e => {
+    if (!openMenu) return
+    const item = e.target.closest('[data-menu]')
+    if (!item || item.dataset.menu === openMenu) return
+    showDropdownFor(item)
   })
 
   macWrap.querySelector('[data-desktop]').addEventListener('pointerdown', closeDropdown)
@@ -954,9 +1618,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     miniWrap.hidden = expanded
     closeCtxMenu()
     if (expanded) {
+      if (activeRiskBubble) hideThoughtBubble()
       miniWrap.classList.remove('is-alerting')
       clampToViewport()
       playBoot(false)
+      ensureDevGuide().catch(() => {})
+      layoutDesktopIcons()
       if (!openWindows.size) openApp('mini-dsh')
     }
   }
@@ -1005,6 +1672,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     host,
     shadow,
     innerLife,
+    kernel,
     setExpanded,
     openApp,
     closeApp,
@@ -1027,8 +1695,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       doc.removeEventListener('pointerdown', onGlobalPointerDown)
       unsubBridge()
       unsubInnerLife()
+      unsubObserver()
       unsubPrefs()
+      unsubKernel()
+      unsubVfsDesktop()
       innerLife.destroy()
+      sidecarObserver.destroy()
       alarmStore.destroy()
       noteStore.destroy?.()
       scrapbookStore.destroy?.()

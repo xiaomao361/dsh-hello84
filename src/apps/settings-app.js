@@ -3,10 +3,11 @@ import { sound, ambient } from '../sound.js'
 import { getLang, t } from '../i18n.js'
 import { syncSidecarForm } from './mini-dsh.js'
 import { DEFAULT_SIDECAR_CONFIG, LLM_PROVIDERS, requestChatCompletion, resolveProtocol } from '../llm-client.js'
+import { runKernelProbe, formatKernelProbeReport } from '../kernel/probe.js'
 
 const CONFIG_KEY = 'minidsh.config.v1'
 
-export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, getScreenMode, initialTab, notify }) {
+export function renderSettingsApp(doc, { win, innerLife, kernel, desktopApi, fetchImpl, getScreenMode, initialTab, notify }) {
   const prefs = getPrefs(win)
   let lang = getLang(win)
   const tr = (key, ...args) => t(lang, 'settings', key, ...args)
@@ -17,7 +18,7 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
   const ilMc = { ...DEFAULT_SIDECAR_CONFIG, ...(ilSnap.modelConfig || {}) }
   ilMc.protocol = resolveProtocol(ilMc)
 
-  let activeTab = ['general', 'model', 'innerlife'].includes(initialTab) ? initialTab : 'general'
+  let activeTab = ['general', 'model', 'innerlife', 'system'].includes(initialTab) ? initialTab : 'general'
   let curMode = getScreenMode?.() || prefs.get('screenMode', 'classic')
   let curAmbient = ambient.getMode(win) || prefs.get('ambientMode', 'off')
 
@@ -32,6 +33,7 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
       <button type="button" class="h84-tab" data-stab="general" data-i18n="settings.tabGeneral"></button>
       <button type="button" class="h84-tab" data-stab="model" data-i18n="settings.tabModel"></button>
       <button type="button" class="h84-tab" data-stab="innerlife" data-i18n="settings.tabInnerLife"></button>
+      <button type="button" class="h84-tab" data-stab="system">OS</button>
     </div>
 
     <div class="h84-set-pane" data-spane="general">
@@ -133,6 +135,23 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
         <button type="button" class="h84-btn" data-set-act="save-il" data-i18n="miniDsh.saveCfg"></button>
       </div>
     </div>
+
+    <div class="h84-set-pane" data-spane="system" hidden>
+      <div class="h84-set-group">
+        <div class="h84-set-label">Hello '84 OS Microkernel</div>
+        <div class="h84-set-hint" data-os-summary>Loading OS stats...</div>
+        <div class="h84-app-bar">
+          <button type="button" class="h84-btn" data-set-act="os-probe">Kernel Probe</button>
+          <button type="button" class="h84-btn" data-set-act="os-finder">Finder</button>
+          <button type="button" class="h84-btn" data-set-act="os-store">SoftDisk</button>
+        </div>
+        <pre data-os-probe-out hidden style="font-size:10px;max-height:110px;overflow:auto;border:1px solid var(--h84-fg);padding:4px;margin:4px 0;"></pre>
+      </div>
+      <div class="h84-set-group">
+        <div class="h84-set-label">.h84 Permissions Audit</div>
+        <div data-os-perms style="display:flex;flex-direction:column;gap:4px;font-size:10px;"></div>
+      </div>
+    </div>
   `
 
   const formBox = root.querySelector('[data-set-model-form]')
@@ -149,11 +168,48 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
   const providerSel = formBox.querySelector('[data-mfield="provider"]')
   const ilProviderSel = ilFormBox.querySelector('[data-il-field="provider"]')
 
+  async function refreshOsPane() {
+    const sumEl = root.querySelector('[data-os-summary]')
+    const permsEl = root.querySelector('[data-os-perms]')
+    if (!sumEl || !permsEl || !kernel) return
+    try {
+      const [backend, homeList, apps, bins] = await Promise.all([
+        kernel.vfs.backendName(),
+        kernel.vfs.list('/home'),
+        kernel.apps.listApps(),
+        kernel.proc.listBins(),
+      ])
+      sumEl.textContent = `VFS: ${backend.toUpperCase()} · /home: ${homeList.length} · .h84 apps: ${apps.length} · /bin/*.wasm: ${bins.length}`
+      permsEl.replaceChildren()
+      if (!apps.length) {
+        permsEl.textContent = lang === 'en' ? '(No .h84 apps installed)' : '（暂未安装 .h84 应用）'
+        return
+      }
+      for (const app of apps) {
+        const row = doc.createElement('div')
+        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;border:1px dotted var(--h84-fg);padding:3px 5px;gap:6px;'
+        const info = doc.createElement('span')
+        info.textContent = `${app.name} [${(app.permissions || []).join(', ')}]`
+        const rm = doc.createElement('button')
+        rm.type = 'button'
+        rm.className = 'h84-btn'
+        rm.textContent = lang === 'en' ? 'Remove' : '卸载'
+        rm.addEventListener('click', async () => {
+          await kernel.apps.removeApp(app.id)
+          refreshOsPane()
+        })
+        row.append(info, rm)
+        permsEl.append(row)
+      }
+    } catch {}
+  }
+
   function selectTab(nextTab) {
-    if (!['general', 'model', 'innerlife'].includes(nextTab)) return
+    if (!['general', 'model', 'innerlife', 'system'].includes(nextTab)) return
     activeTab = nextTab
     for (const b of root.querySelectorAll('[data-stab]')) b.classList.toggle('is-active', b.dataset.stab === activeTab)
     for (const p of root.querySelectorAll('[data-spane]')) p.hidden = p.dataset.spane !== activeTab
+    if (activeTab === 'system') refreshOsPane()
   }
 
   function setLanguage(next) {
@@ -338,6 +394,18 @@ export function renderSettingsApp(doc, { win, innerLife, desktopApi, fetchImpl, 
         cooldownMinutes: Number(root.querySelector('[data-il-cooldown]').value) || 8,
       })
       notify?.(tr('saved'))
+    } else if (act === 'os-finder') {
+      desktopApi?.openApp?.('finder')
+    } else if (act === 'os-store') {
+      desktopApi?.openApp?.('store')
+    } else if (act === 'os-probe') {
+      const outEl = root.querySelector('[data-os-probe-out]')
+      if (outEl) {
+        outEl.hidden = false
+        outEl.textContent = 'Running kernel probe...'
+        const report = await runKernelProbe(win)
+        outEl.textContent = formatKernelProbeReport(report)
+      }
     }
   })
 

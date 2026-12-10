@@ -7,6 +7,10 @@ function defaultVfsTree() {
       home: {
         type: 'dir',
         children: {
+          Desktop: {
+            type: 'dir',
+            children: {},
+          },
           mac: {
             type: 'dir',
             children: {
@@ -73,14 +77,93 @@ function splitParent(absPath) {
   }
 }
 
-export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames = [] }) {
+export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames = [], kernelVfs = null }) {
   function loadTree() {
     const saved = prefs.get(VFS_STORAGE_KEY)
-    if (saved && saved.type === 'dir' && saved.children) return saved
-    return defaultVfsTree()
+    if (saved && saved.type === 'dir' && saved.children) {
+      if (saved.children.home?.children && !saved.children.home.children.Desktop) {
+        saved.children.home.children.Desktop = { type: 'dir', children: {} }
+      }
+      if (!saved.children.bin) saved.children.bin = { type: 'dir', children: {} }
+      return saved
+    }
+    const fresh = defaultVfsTree()
+    fresh.children.bin = { type: 'dir', children: {} }
+    return fresh
   }
 
   let tree = loadTree()
+  let hydrated = false
+  let pendingOps = []
+
+  function enqueueKernelOp(fn) {
+    if (!kernelVfs) return
+    const p = Promise.resolve().then(fn).catch(() => {})
+    pendingOps.push(p)
+    p.finally(() => {
+      pendingOps = pendingOps.filter(x => x !== p)
+    })
+  }
+
+  async function hydrateSubtree(absDir, targetNode, preserveBuiltIn = false) {
+    if (!kernelVfs) return
+    let entries = []
+    try {
+      entries = await kernelVfs.list(absDir)
+    } catch {
+      return
+    }
+    const nextChildren = {}
+    if (preserveBuiltIn && targetNode?.children) {
+      for (const [k, v] of Object.entries(targetNode.children)) {
+        if (k === 'mac') nextChildren[k] = v
+      }
+    }
+    for (const entry of entries) {
+      const full = absDir === '/' ? `/${entry.name}` : `${absDir}/${entry.name}`
+      if (entry.kind === 'directory') {
+        const subNode = { type: 'dir', children: {} }
+        await hydrateSubtree(full, subNode, false)
+        nextChildren[entry.name] = subNode
+      } else if (entry.name.endsWith('.wasm')) {
+        nextChildren[entry.name] = { type: 'file', content: `[WASM binary: ${entry.size} B]` }
+      } else {
+        let content = ''
+        try {
+          content = await kernelVfs.readText(full)
+        } catch {}
+        nextChildren[entry.name] = { type: 'file', content }
+      }
+    }
+    if (absDir === '/home' && !nextChildren.Desktop) {
+      nextChildren.Desktop = { type: 'dir', children: {} }
+    }
+    targetNode.children = nextChildren
+  }
+
+  async function syncFromKernel() {
+    if (!kernelVfs) return
+    if (!tree.children.home) tree.children.home = { type: 'dir', children: {} }
+    if (!tree.children.tmp) tree.children.tmp = { type: 'dir', children: {} }
+    if (!tree.children.bin) tree.children.bin = { type: 'dir', children: {} }
+    await Promise.all([
+      hydrateSubtree('/home', tree.children.home, true),
+      hydrateSubtree('/tmp', tree.children.tmp, false),
+      hydrateSubtree('/bin', tree.children.bin, false),
+    ])
+    hydrated = true
+  }
+
+  async function flushPendingWrites() {
+    if (!pendingOps.length) return
+    await Promise.all([...pendingOps])
+  }
+
+  if (kernelVfs?.subscribe) {
+    kernelVfs.subscribe(() => {
+      syncFromKernel().catch(() => {})
+    })
+  }
 
   function saveTree() {
     prefs.set(VFS_STORAGE_KEY, tree)
@@ -275,6 +358,9 @@ export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, ap
       : String(content)
     parentNode.children[name] = { type: 'file', content: nextContent }
     saveTree()
+    if (absPath.startsWith('/home/') || absPath.startsWith('/tmp/')) {
+      enqueueKernelOp(() => kernelVfs.writeText(absPath, nextContent))
+    }
     return { ok: true, path: absPath }
   }
 
@@ -300,6 +386,9 @@ export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, ap
       cur = cur.children[seg]
     }
     saveTree()
+    if (absPath.startsWith('/home/') || absPath.startsWith('/tmp/')) {
+      enqueueKernelOp(() => kernelVfs.ensureDir(absPath))
+    }
     return { ok: true }
   }
 
@@ -318,6 +407,9 @@ export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, ap
     }
     delete parentNode.children[name]
     saveTree()
+    if (absPath.startsWith('/home/') || absPath.startsWith('/tmp/')) {
+      enqueueKernelOp(() => kernelVfs.remove(absPath, { recursive: true }))
+    }
     return { ok: true }
   }
 
@@ -349,6 +441,9 @@ export function createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, ap
     remove,
     copy: (src, dst) => copyOrMove(src, dst, false),
     move: (src, dst) => copyOrMove(src, dst, true),
+    syncFromKernel,
+    flushPendingWrites,
+    isHydrated: () => hydrated,
   }
 }
 

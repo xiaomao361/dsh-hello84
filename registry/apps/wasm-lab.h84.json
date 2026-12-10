@@ -1,0 +1,19 @@
+{
+  "format": "h84-package/v1",
+  "manifest": {
+    "schema": "h84/v1",
+    "id": "wasm-lab",
+    "name": "WASM Lab",
+    "version": "1.0.0",
+    "icon": "gear",
+    "description": "Interactive workbench to execute /bin/*.wasm binaries in Web Worker.",
+    "permissions": [
+      "proc",
+      "ui"
+    ],
+    "fileTypes": [],
+    "width": 360,
+    "height": 300
+  },
+  "html": "<!doctype html>\n<html>\n<body>\n  <div class=\"h84-stack\">\n    <div class=\"h84-row\">\n      <select id=\"bin\" style=\"flex:1;\"></select>\n      <button id=\"refresh-btn\">Reload</button>\n      <button id=\"run-btn\" class=\"primary\">Run</button>\n    </div>\n    <fieldset>\n      <legend>stdin</legend>\n      <textarea id=\"stdin\" rows=\"3\" placeholder=\"Pipe input to WASI fd 0...\">hello 1984 wasi</textarea>\n    </fieldset>\n    <fieldset>\n      <legend>stdout / stderr</legend>\n      <pre id=\"out\" style=\"min-height:86px;margin:0;\">(click Run)</pre>\n    </fieldset>\n  </div>\n  <script>\n    const binEl = document.getElementById('bin')\n    const stdinEl = document.getElementById('stdin')\n    const outEl = document.getElementById('out')\n\n    async function refresh() {\n      const bins = await H84.proc.listBins()\n      binEl.innerHTML = ''\n      if (!bins.length) {\n        const opt = document.createElement('option')\n        opt.value = ''\n        opt.textContent = '(no /bin/*.wasm — run: wasm install-demo)'\n        binEl.append(opt)\n        return\n      }\n      for (const b of bins) {\n        const opt = document.createElement('option')\n        opt.value = b.name\n        opt.textContent = b.name + '.wasm (' + b.size + ' B)'\n        binEl.append(opt)\n      }\n    }\n\n    document.getElementById('refresh-btn').onclick = refresh\n    document.getElementById('run-btn').onclick = async () => {\n      if (!binEl.value) return\n      outEl.textContent = 'Running in Web Worker...'\n      try {\n        const res = await H84.proc.exec(binEl.value, [], { stdin: stdinEl.value })\n        outEl.textContent = '[exit=' + res.exitCode + ' engine=' + res.engine + ']\\n' + (res.stdout || '') + (res.stderr ? '\\n[stderr] ' + res.stderr : '')\n      } catch (e) {\n        outEl.textContent = 'ERR: ' + e.message\n      }\n    }\n    refresh()\n  </script>\n</body>\n</html>"
+}

@@ -11,19 +11,22 @@ import {
   normalizePath,
   parseShellLine,
 } from './terminal-vfs.js'
+import { runKernelProbe, formatKernelProbeReport } from '../kernel/probe.js'
+import { createHello84Kernel } from '../kernel/index.js'
+import { buildStarterAppHtml } from '../kernel/apps.js'
 
 const SIDECAR_CONFIG_KEY = 'minidsh.config.v1'
 const HISTORY_KEY = 'terminal.history.v1'
 const ALIAS_KEY = 'terminal.aliases.v1'
 const MAX_TERM_HISTORY = 80
 const HOME_DIR = '/home/mac'
-const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'devkit', 'settings', 'notepad', 'scrapbook', 'floppy', 'alarm', 'macpaint', 'minesweeper', 'calculator']
+const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'finder', 'store', 'settings', 'notepad', 'scrapbook', 'alarm']
 
 export const COMMANDS = [
   'help', 'clear', 'pwd', 'cd', 'ls', 'cat', 'mkdir', 'touch', 'rm', 'mv', 'cp', 'tree', 'find',
   'edit', 'nano', 'vi', 'vim',
   'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'tr',
-  'whoami', 'hostname', 'uname', 'date', 'uptime', 'history', 'env', 'export', 'unset', 'alias', 'unalias', 'which', 'neofetch', 'hello', 'matrix',
+  'whoami', 'hostname', 'uname', 'date', 'uptime', 'history', 'env', 'export', 'unset', 'alias', 'unalias', 'which', 'neofetch', 'hello', 'matrix', 'sysprobe', 'h84', 'wasm', 'softdisk',
   'calc', 'base64', 'json', 'uuid', 'ts', 'hash', 'curl', 'copy', 'pbcopy',
   'status', 'open', 'draft', 'send', 'ask', 'think', 'note', 'alarm', 'mode', 'sound', 'ambient', 'lang',
 ]
@@ -36,6 +39,8 @@ const SUB_COMPLETIONS = {
   ambient: ['off', 'rain', 'tape', 'crt'],
   lang: ['zh', 'en'],
   cat: ['note'],
+  h84: ['ls', 'new', 'open', 'rm', 'export', 'store'],
+  wasm: ['ls', 'install-demo', 'install', 'run', 'rm'],
 }
 
 const PATH_COMMANDS = new Set(['cd', 'ls', 'cat', 'rm', 'mv', 'cp', 'touch', 'mkdir', 'tree', 'find', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'edit', 'nano', 'vi', 'vim'])
@@ -179,7 +184,8 @@ function resolveJsonPath(obj, pathStr) {
   return cur
 }
 
-export function createTerminalEngine({ win, bridge, noteStore, alarmStore, innerLife, desktopApi, fetchImpl }) {
+export function createTerminalEngine({ win, bridge, noteStore, alarmStore, innerLife, desktopApi, kernel: providedKernel, fetchImpl }) {
+  const kernel = providedKernel || createHello84Kernel(win)
   const prefs = getPrefs(win)
   const startedAt = Date.now()
   let cwd = HOME_DIR
@@ -206,7 +212,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
   }
   const sessionHistory = []
 
-  const vfs = createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames: APP_NAMES })
+  const vfs = createTerminalVfs({ prefs, win, bridge, noteStore, innerLife, appNames: APP_NAMES, kernelVfs: kernel.vfs })
 
   function getPrompt() {
     return `mac@84:${formatPromptPath(cwd, HOME_DIR)}$`
@@ -934,12 +940,147 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       }
     }
 
+    if (cmd === 'sysprobe') {
+      const report = await runKernelProbe(win)
+      if (args.includes('--json')) {
+        return { output: JSON.stringify(report, null, 2), exitCode: 0 }
+      }
+      return { output: formatKernelProbeReport(report), exitCode: 0 }
+    }
+
+    if (cmd === 'finder') {
+      desktopApi?.openApp?.('finder')
+      return { output: 'Opened Finder 84', exitCode: 0 }
+    }
+
+    if (cmd === 'store' || cmd === 'softdisk') {
+      desktopApi?.openApp?.('store')
+      return { output: 'Opened SoftDisk Store', exitCode: 0 }
+    }
+
+    if (cmd === 'h84') {
+      const sub = (args[0] || 'ls').toLowerCase()
+      if (sub === 'store') {
+        desktopApi?.openApp?.('store')
+        return { output: 'Opened SoftDisk Store', exitCode: 0 }
+      }
+      if (sub === 'ls' || sub === 'list') {
+        const list = await kernel.apps.listApps()
+        if (!list.length) return { output: '(no .h84 apps installed — try: h84 new demo "Demo App")', exitCode: 0 }
+        return {
+          output: list.map(a => `${a.id.padEnd(18)} v${a.version.padEnd(7)} [${a.permissions.join(',')}]  ${a.name}`).join('\n'),
+          exitCode: 0,
+        }
+      }
+      if (sub === 'new') {
+        const id = args[1]
+        const name = args.slice(2).join(' ') || id
+        if (!id) return { output: 'Usage: h84 new <app-id> [Display Name]', exitCode: 1 }
+        const res = await kernel.apps.installApp({
+          manifest: { id, name, description: `Starter .h84 app (${name})`, permissions: ['fs:home', 'ui'] },
+          html: buildStarterAppHtml(name),
+        })
+        if (!res.ok) return { output: `h84 new: ${res.error}`, exitCode: 1 }
+        return { output: `Installed .h84 app "${res.manifest.name}" (${res.id}). Run: h84 open ${res.id}`, exitCode: 0 }
+      }
+      if (sub === 'open') {
+        const id = args[1]
+        if (!id) return { output: 'Usage: h84 open <app-id>', exitCode: 1 }
+        const pkg = await kernel.apps.getApp(id)
+        if (!pkg) return { output: `h84 open: app not found: ${id}`, exitCode: 1 }
+        desktopApi?.openApp?.(id)
+        return { output: `Launched ${pkg.manifest.name} (${id})`, exitCode: 0 }
+      }
+      if (sub === 'rm' || sub === 'remove') {
+        const id = args[1]
+        if (!id) return { output: 'Usage: h84 rm <app-id>', exitCode: 1 }
+        const res = await kernel.apps.removeApp(id)
+        if (!res.ok) return { output: `h84 rm: app not found: ${id}`, exitCode: 1 }
+        return { output: `Removed .h84 app: ${id}`, exitCode: 0 }
+      }
+      if (sub === 'export') {
+        const id = args[1]
+        if (!id) return { output: 'Usage: h84 export <app-id>', exitCode: 1 }
+        const pkgJson = await kernel.apps.exportPackage(id)
+        if (!pkgJson) return { output: `h84 export: app not found: ${id}`, exitCode: 1 }
+        return { output: pkgJson, exitCode: 0 }
+      }
+      return { output: 'Usage: h84 <ls|new|open|rm|export> [args]', exitCode: 1 }
+    }
+
+    if (cmd === 'wasm') {
+      const sub = (args[0] || 'ls').toLowerCase()
+      if (sub === 'ls' || sub === 'list') {
+        const bins = await kernel.proc.listBins()
+        if (!bins.length) return { output: '(no /bin/*.wasm installed — try: wasm install-demo)', exitCode: 0 }
+        return {
+          output: bins.map(b => `${b.name.padEnd(16)} ${String(b.size).padStart(8)} B   ${b.file}`).join('\n'),
+          exitCode: 0,
+        }
+      }
+      if (sub === 'install-demo') {
+        const results = await kernel.proc.installDemos()
+        const lines = results.map(r => `Installed ${r.path} (${r.size} B)`)
+        lines.push('Try: wasi-hello   or   echo "hello 1984 wasi" | upper')
+        return { output: lines.join('\n'), exitCode: 0 }
+      }
+      if (sub === 'install') {
+        const name = args[1]
+        const url = args[2]
+        if (!name || !url) return { output: 'Usage: wasm install <name> <https-url-to-wasm>', exitCode: 1 }
+        try {
+          const fetcher = fetchImpl || win?.fetch?.bind(win) || globalThis.fetch
+          const resp = await fetcher(url, { signal })
+          if (!resp.ok) return { output: `wasm install: HTTP ${resp.status}`, exitCode: 1 }
+          const bytes = new Uint8Array(await resp.arrayBuffer())
+          const res = await kernel.proc.installBin(name, bytes)
+          if (!res.ok) return { output: `wasm install: ${res.error}`, exitCode: 1 }
+          return { output: `Installed ${res.path} (${res.size} B). Run directly: ${res.name}`, exitCode: 0 }
+        } catch (err) {
+          return { output: `wasm install failed: ${err?.message || err}`, exitCode: 1 }
+        }
+      }
+      if (sub === 'rm' || sub === 'remove') {
+        const name = args[1]
+        if (!name) return { output: 'Usage: wasm rm <name>', exitCode: 1 }
+        const res = await kernel.proc.removeBin(name)
+        if (!res.ok) return { output: `wasm rm: binary not found: ${name}`, exitCode: 1 }
+        return { output: `Removed /bin/${name}.wasm`, exitCode: 0 }
+      }
+      if (sub === 'run') {
+        const target = args[1]
+        if (!target) return { output: 'Usage: wasm run <cmd|/bin/foo.wasm> [args...]', exitCode: 1 }
+        try {
+          const res = await kernel.proc.exec(target, args.slice(2), { stdin, signal })
+          const out = [res.stdout, res.stderr ? `[stderr] ${res.stderr}` : ''].filter(Boolean).join('\n').replace(/\n$/, '')
+          return { output: out, exitCode: res.exitCode }
+        } catch (err) {
+          return { output: `wasm run: ${err?.message || err}`, exitCode: 1 }
+        }
+      }
+      return { output: 'Usage: wasm <ls|install-demo|install|run|rm> [args]', exitCode: 1 }
+    }
+
+    // Check /bin/<cmd>.wasm before falling through to command not found
+    if (await kernel.proc.hasBin(cmd)) {
+      try {
+        const res = await kernel.proc.exec(cmd, args, { stdin, signal })
+        const out = [res.stdout, res.stderr ? `[stderr] ${res.stderr}` : ''].filter(Boolean).join('\n').replace(/\n$/, '')
+        return { output: out, exitCode: res.exitCode }
+      } catch (err) {
+        return { output: `h84sh: ${cmd}: ${err?.message || err}`, exitCode: 1 }
+      }
+    }
+
     return { output: `h84sh: command not found: ${cmd} (type 'help')`, exitCode: 127 }
   }
 
   async function execute(rawInput, { signal } = {}) {
     const line = String(rawInput || '').trim()
     if (!line) return { output: '', exitCode: 0 }
+    if (!vfs.isHydrated?.()) {
+      await vfs.syncFromKernel?.()
+    }
     if (sessionHistory.at(-1) !== line) {
       sessionHistory.push(line)
       if (sessionHistory.length > MAX_TERM_HISTORY) sessionHistory.shift()
@@ -989,6 +1130,7 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
       if (pipeData) outputs.push(pipeData)
     }
 
+    await vfs.flushPendingWrites?.()
     return {
       clear: cleared,
       editor: editorReq,

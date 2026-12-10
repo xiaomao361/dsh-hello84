@@ -1,0 +1,156 @@
+{
+  "schema": "h84-registry/v1",
+  "name": "Hello '84 Official SoftDisk Registry",
+  "updatedAt": "2026-12-10T06:17:03.761Z",
+  "apps": [
+    {
+      "schema": "h84/v1",
+      "id": "reader-1bit",
+      "name": "1-bit Reader",
+      "version": "1.1.0",
+      "icon": "doc",
+      "description": "Distraction-free 1-bit Markdown reader with OPFS file picker, .md association & AI Digest.",
+      "permissions": [
+        "fs:home",
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [
+        ".md",
+        ".markdown",
+        ".txt"
+      ],
+      "width": 380,
+      "height": 330,
+      "url": "./apps/reader-1bit.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "pomodoro",
+      "name": "Pomodoro",
+      "version": "1.0.0",
+      "icon": "floppy",
+      "description": "Classic 25/15/5 focus timer with beep alert and OPFS session log.",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 290,
+      "height": 220,
+      "url": "./apps/pomodoro.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "chat-distiller",
+      "name": "Chat Distiller",
+      "version": "1.0.0",
+      "icon": "floppy",
+      "description": "Extract decisions & action items from the active DSH conversation.",
+      "permissions": [
+        "host:read",
+        "host:write",
+        "ai",
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 370,
+      "height": 300,
+      "url": "./apps/chat-distiller.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "wasm-lab",
+      "name": "WASM Lab",
+      "version": "1.0.0",
+      "icon": "gear",
+      "description": "Interactive workbench to execute /bin/*.wasm binaries in Web Worker.",
+      "permissions": [
+        "proc",
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 360,
+      "height": 300,
+      "url": "./apps/wasm-lab.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "devkit-84",
+      "name": "DevKit",
+      "version": "1.0.0",
+      "icon": "devkit",
+      "description": "JSON formatter/sorter, Base64/JWT decoder, Regex tester & Unix/UUID tools.",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 380,
+      "height": 300,
+      "url": "./apps/devkit-84.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "calc-84",
+      "name": "Calc",
+      "version": "1.0.0",
+      "icon": "calculator",
+      "description": "Classic 1984 calculator with DEC/HEX/BIN programmer radix modes.",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 248,
+      "height": 300,
+      "url": "./apps/calc-84.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "macpaint-84",
+      "name": "MacPaint",
+      "version": "1.0.0",
+      "icon": "macpaint",
+      "description": "1-bit pixel canvas with OPFS save/load.",
+      "permissions": [
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 360,
+      "height": 292,
+      "url": "./apps/macpaint-84.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "mines-84",
+      "name": "Mines",
+      "version": "1.0.0",
+      "icon": "minesweeper",
+      "description": "Classic 9x9 Minesweeper with safe first click and OPFS win counter.",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 268,
+      "height": 304,
+      "url": "./apps/mines-84.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "floppy-84",
+      "name": "Floppy",
+      "version": "1.0.0",
+      "icon": "floppy",
+      "description": "Export sanitized DSH conversation Markdown directly to OPFS /home.",
+      "permissions": [
+        "host:read",
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [],
+      "width": 360,
+      "height": 286,
+      "url": "./apps/floppy-84.h84.json"
+    }
+  ]
+}

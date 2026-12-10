@@ -180,16 +180,19 @@ test('mountHello84 mounts in Shadow DOM, switches screen modes, and opens apps c
   assert.equal(host.style.height, '0px')
   assert.equal(host.style.pointerEvents, 'none')
   assert.equal(host.style.top, '')
-  widget.setExpanded(true)
-  widget.applyScreenMode('green')
-  assert.equal(widget.getScreenMode(), 'green')
-  widget.openApp('notepad')
-  widget.openApp('innerlife')
-  widget.openApp('minesweeper')
-  assert.ok(widget.shadow.querySelector('[data-app="notepad"]'))
-  assert.ok(widget.shadow.querySelector('[data-app="innerlife"]'))
-  assert.ok(widget.shadow.querySelector('[data-app="minesweeper"]'))
-  widget.destroy()
+  try {
+    widget.setExpanded(true)
+    widget.applyScreenMode('green')
+    assert.equal(widget.getScreenMode(), 'green')
+    widget.openApp('notepad')
+    widget.openApp('innerlife')
+    widget.openApp('alarm')
+    assert.ok(widget.shadow.querySelector('[data-app="notepad"]'))
+    assert.ok(widget.shadow.querySelector('[data-app="innerlife"]'))
+    assert.ok(widget.shadow.querySelector('[data-app="alarm"]'))
+  } finally {
+    widget.destroy()
+  }
   assert.equal(win.document.getElementById('dsh-hello84-host'), null)
 })
 
@@ -833,26 +836,31 @@ test('Calculator supports decimal math, Hex/Bin programmer radix conversion, and
   assert.equal(calc.getSnapshot().display, 'ERR')
 })
 
-test('Desktop renders 12 DSH-native apps in 2x6 grid with 32px 4-tone icons (including DeepSeek whale Mini DSH & DevKit)', () => {
+test('Desktop renders 9 core OS ROM apps with 32px 4-tone icons (including Finder, SoftDisk, Mini DSH)', () => {
   const win = makeDom()
   const bridge = createHostBridge(win)
   const widget = mountHello84(win, bridge, '.h84-stage{}')
   const icons = widget.shadow.querySelectorAll('.h84-desk-icon')
-  assert.equal(icons.length, 12)
+  assert.equal(icons.length, 9)
   assert.equal(icons[0].dataset.openApp, 'mini-dsh')
+  assert.ok(widget.shadow.querySelector('.h84-desk-icon[data-open-app="finder"]'))
+  assert.ok(widget.shadow.querySelector('.h84-desk-icon[data-open-app="store"]'))
   const firstSvg = icons[0].querySelector('svg')
   assert.equal(firstSvg.getAttribute('width'), '32')
   assert.equal(firstSvg.getAttribute('viewBox'), '0 0 32 32')
 
-  widget.setExpanded(true)
-  widget.openApp('devkit')
-  widget.openApp('scrapbook')
-  widget.openApp('calculator')
-  assert.ok(widget.shadow.querySelector('[data-app="devkit"]'))
-  assert.ok(widget.shadow.querySelector('[data-app="scrapbook"]'))
-  assert.ok(widget.shadow.querySelector('[data-app="calculator"]'))
-  assert.equal(widget.shadow.querySelector('[data-open-app="macweb"]'), null)
-  widget.destroy()
+  try {
+    widget.setExpanded(true)
+    widget.openApp('finder')
+    widget.openApp('store')
+    widget.openApp('scrapbook')
+    assert.ok(widget.shadow.querySelector('[data-app="finder"]'))
+    assert.ok(widget.shadow.querySelector('[data-app="store"]'))
+    assert.ok(widget.shadow.querySelector('[data-app="scrapbook"]'))
+    assert.equal(widget.shadow.querySelector('[data-open-app="macweb"]'), null)
+  } finally {
+    widget.destroy()
+  }
 })
 
 test('DevKit 84 formats/sorts JSON, decodes UTF-8 Base64 & JWT, matches Regex, and converts timestamps', async () => {

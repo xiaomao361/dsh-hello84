@@ -1,0 +1,20 @@
+{
+  "format": "h84-package/v1",
+  "manifest": {
+    "schema": "h84/v1",
+    "id": "floppy-84",
+    "name": "Floppy",
+    "version": "1.0.0",
+    "icon": "floppy",
+    "description": "Export sanitized DSH conversation Markdown directly to OPFS /home.",
+    "permissions": [
+      "host:read",
+      "fs:home",
+      "ui"
+    ],
+    "fileTypes": [],
+    "width": 360,
+    "height": 286
+  },
+  "html": "<!doctype html>\n<html>\n<body>\n  <div class=\"h84-stack\">\n    <div class=\"h84-row h84-between\">\n      <strong>Floppy Chat Export</strong>\n      <button id=\"grab\" class=\"primary\">Read DSH Chat</button>\n    </div>\n    <textarea id=\"md\" rows=\"9\" placeholder=\"Click Read DSH Chat to capture sanitized Markdown...\"></textarea>\n    <div class=\"h84-row h84-between\">\n      <span id=\"st\" class=\"h84-muted\">Sanitizes user paths & API keys</span>\n      <button id=\"save\">Save /home/chat-export.md</button>\n    </div>\n  </div>\n  <script>\n    const mdEl = document.getElementById('md'), st = document.getElementById('st')\n    function sanitize(s) {\n      return String(s || '')\n        .replace(/\\/(Users|home)\\/[^/\\s]+/g, '/$1/<user>')\n        .replace(/sk-[a-zA-Z0-9_-]{12,}/g, 'sk-***')\n        .replace(/Bearer\\s+[a-zA-Z0-9._-]{12,}/gi, 'Bearer ***')\n    }\n    document.getElementById('grab').onclick = async () => {\n      try {\n        const msgs = await H84.host.getChat(20)\n        if (!msgs.length) { st.textContent = 'No messages found'; return }\n        mdEl.value = msgs.map(m => '### ' + m.role.toUpperCase() + '\\n\\n' + sanitize(m.text)).join('\\n\\n---\\n\\n')\n        st.textContent = 'Captured ' + msgs.length + ' messages'\n      } catch (e) { st.textContent = 'ERR: ' + e.message }\n    }\n    document.getElementById('save').onclick = async () => {\n      if (!mdEl.value.trim()) return\n      await H84.fs.write('/home/chat-export.md', mdEl.value)\n      st.textContent = 'Saved to /home/chat-export.md'\n      H84.ui.notify('Exported /home/chat-export.md')\n    }\n  </script>\n</body>\n</html>"
+}
