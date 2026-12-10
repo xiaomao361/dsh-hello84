@@ -20,7 +20,7 @@ const HISTORY_KEY = 'terminal.history.v1'
 const ALIAS_KEY = 'terminal.aliases.v1'
 const MAX_TERM_HISTORY = 80
 const HOME_DIR = '/home/mac'
-const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'devkit', 'settings', 'notepad', 'scrapbook', 'floppy', 'alarm', 'macpaint', 'minesweeper', 'calculator']
+const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'devkit', 'settings', 'notepad', 'scrapbook', 'floppy', 'alarm', 'macpaint', 'minesweeper', 'calculator', 'finder', 'store']
 
 export const COMMANDS = [
   'help', 'clear', 'pwd', 'cd', 'ls', 'cat', 'mkdir', 'touch', 'rm', 'mv', 'cp', 'tree', 'find',
@@ -946,6 +946,11 @@ export function createTerminalEngine({ win, bridge, noteStore, alarmStore, inner
         return { output: JSON.stringify(report, null, 2), exitCode: 0 }
       }
       return { output: formatKernelProbeReport(report), exitCode: 0 }
+    }
+
+    if (cmd === 'finder') {
+      desktopApi?.openApp?.('finder')
+      return { output: 'Opened Finder 84', exitCode: 0 }
     }
 
     if (cmd === 'store' || cmd === 'softdisk') {

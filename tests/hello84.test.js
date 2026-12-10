@@ -833,13 +833,15 @@ test('Calculator supports decimal math, Hex/Bin programmer radix conversion, and
   assert.equal(calc.getSnapshot().display, 'ERR')
 })
 
-test('Desktop renders 12 DSH-native apps in 2x6 grid with 32px 4-tone icons (including DeepSeek whale Mini DSH & DevKit)', () => {
+test('Desktop renders 14 built-in OS apps with 32px 4-tone icons (including Finder, SoftDisk, Mini DSH & DevKit)', () => {
   const win = makeDom()
   const bridge = createHostBridge(win)
   const widget = mountHello84(win, bridge, '.h84-stage{}')
   const icons = widget.shadow.querySelectorAll('.h84-desk-icon')
-  assert.equal(icons.length, 12)
+  assert.equal(icons.length, 14)
   assert.equal(icons[0].dataset.openApp, 'mini-dsh')
+  assert.ok(widget.shadow.querySelector('.h84-desk-icon[data-open-app="finder"]'))
+  assert.ok(widget.shadow.querySelector('.h84-desk-icon[data-open-app="store"]'))
   const firstSvg = icons[0].querySelector('svg')
   assert.equal(firstSvg.getAttribute('width'), '32')
   assert.equal(firstSvg.getAttribute('viewBox'), '0 0 32 32')

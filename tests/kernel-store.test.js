@@ -63,6 +63,19 @@ test('SoftDisk Store installs 1-bit Reader from catalog onto desktop and opens s
     const readerWin = widget.shadow.querySelector('.h84-win[data-app="reader-1bit"]')
     assert.ok(readerWin, '1-bit Reader sandbox window should open')
     assert.ok(readerWin.querySelector('iframe.h84-sandbox-frame'))
+
+    // Finder 84 should browse /home and Control Panel OS tab should show stats
+    await widget.kernel.vfs.writeText('/home/hello.md', '# Hi 1984')
+    widget.openApp('finder')
+    await flushAsync()
+    const finderWin = widget.shadow.querySelector('.h84-win[data-app="finder"]')
+    assert.ok(finderWin, 'Finder 84 window should open')
+    assert.ok(finderWin.querySelector('[data-finder-entry="/home/hello.md"]'), 'Finder should list /home/hello.md')
+
+    widget.openApp('settings', { tab: 'system' })
+    await flushAsync()
+    const setWin = widget.shadow.querySelector('.h84-win[data-app="settings"]')
+    assert.match(setWin.querySelector('[data-os-summary]').textContent, /VFS:/)
   } finally {
     widget.destroy()
     dom.window.close()

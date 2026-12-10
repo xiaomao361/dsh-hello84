@@ -20,6 +20,7 @@ import { renderDevKitApp } from './apps/devkit.js'
 import { createHello84Kernel } from './kernel/index.js'
 import { renderH84SandboxApp } from './kernel/runtime.js'
 import { renderSoftDiskStore } from './apps/softdisk-store.js'
+import { renderFinderApp } from './apps/finder.js'
 
 const SCREEN_MODES = [
   { id: 'classic', label: 'Classic 1-bit' },
@@ -52,6 +53,8 @@ const APPS = [
   { id: 'macpaint', title: 'MacPaint', icon: 'macpaint', width: 356, height: 260 },
   { id: 'minesweeper', title: 'Mines', icon: 'minesweeper', width: 252, height: 276 },
   { id: 'calculator', title: 'Calc', icon: 'calculator', width: 236, height: 292 },
+  { id: 'finder', title: 'Finder', icon: 'finder', width: 396, height: 300 },
+  { id: 'store', title: 'SoftDisk', icon: 'store', width: 392, height: 324 },
 ]
 
 export function mountHello84(win, bridge, cssText, options = {}) {
@@ -739,29 +742,6 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   }
 
   function openApp(appId, appOpts = {}) {
-    if (appId === 'store') {
-      if (openWindows.has('store')) {
-        const existing = openWindows.get('store')
-        existing.el.hidden = false
-        focusWindow(existing.el)
-        return
-      }
-      const instance = renderSoftDiskStore(doc, {
-        win,
-        kernel,
-        desktopApi: { openApp, closeApp, downloadTextFile },
-        fetchImpl,
-        notify,
-      })
-      createWindowShell({
-        appId: 'store',
-        title: lang === 'en' ? 'SoftDisk Store' : 'SoftDisk 软盘商店',
-        width: 392,
-        height: 324,
-        instance,
-      })
-      return
-    }
     const def = APPS.find(a => a.id === appId)
     if (!def) {
       openH84App(appId).catch(() => {})
@@ -806,6 +786,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     else if (appId === 'minesweeper') instance = renderMinesweeper(doc, ctxArgs)
     else if (appId === 'calculator') instance = renderCalculatorApp(doc, ctxArgs)
     else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
+    else if (appId === 'finder') instance = renderFinderApp(doc, ctxArgs)
+    else if (appId === 'store') instance = renderSoftDiskStore(doc, ctxArgs)
 
     createWindowShell({ appId, title: def.title, width: def.width, height: def.height, instance })
   }
@@ -845,11 +827,11 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     const rows = Math.max(4, Math.floor((bounds.h - ICON_PAD_TOP - 4) / ICON_ROW_STEP))
     let colFromRight
     let row
-    if (index < APPS.length) {
+    if (index < 12) {
       colFromRight = index % 2 === 0 ? 1 : 0
       row = Math.floor(index / 2)
     } else {
-      const extra = index - APPS.length
+      const extra = index - 12
       colFromRight = 2 + Math.floor(extra / rows)
       row = extra % rows
     }
@@ -1062,8 +1044,22 @@ export function mountHello84(win, bridge, cssText, options = {}) {
             else notify(`WASM ERR: ${res.error}`)
           } else if (file.name.endsWith('.json') || file.name.endsWith('.h84')) {
             const text = await file.text()
-            const res = await kernel.apps.importPackage(text)
-            if (!res.ok) notify(`.h84 ERR: ${res.error}`)
+            let parsed = null
+            try { parsed = JSON.parse(text) } catch {}
+            if (parsed?.format === 'hello84-disk/v1' && parsed.files && typeof parsed.files === 'object') {
+              let restored = 0
+              for (const [p, content] of Object.entries(parsed.files)) {
+                if (typeof p === 'string' && (p.startsWith('/home/') || p.startsWith('/apps/'))) {
+                  await kernel.vfs.writeText(p, String(content ?? ''))
+                  restored++
+                }
+              }
+              await syncH84Icons()
+              notify(lang === 'en' ? `Restored disk backup (${restored} files)` : `已恢复整盘备份（${restored} 个文件）`)
+            } else {
+              const res = await kernel.apps.importPackage(text)
+              if (!res.ok) notify(`.h84 ERR: ${res.error}`)
+            }
           }
         } catch (err) {
           notify(`Install ERR: ${err?.message || err}`)
