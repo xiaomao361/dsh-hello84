@@ -65,6 +65,12 @@ test('Desktop mounts /home/Desktop live, opens files in Finder editor, and Finde
 
     // Window should have classic 1984 resize handle
     assert.ok(finderWin.querySelector('[data-win-resize]'), 'Window should render resize handle')
+
+    // Built-in .h84 Developer Guide should be seeded onto /home/Desktop on first expand
+    assert.ok(
+      await widget.kernel.vfs.exists('/home/Desktop/H84-DEV-GUIDE.md'),
+      'H84-DEV-GUIDE.md should be seeded on /home/Desktop'
+    )
   } finally {
     widget.destroy()
     dom.window.close()

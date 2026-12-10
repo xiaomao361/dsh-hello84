@@ -16,6 +16,7 @@ import { createHello84Kernel } from './kernel/index.js'
 import { renderH84SandboxApp } from './kernel/runtime.js'
 import { renderSoftDiskStore } from './apps/softdisk-store.js'
 import { renderFinderApp } from './apps/finder.js'
+import { H84_DEV_GUIDE_PATH, H84_DEV_GUIDE_MD } from './kernel/dev-guide.js'
 
 const SCREEN_MODES = [
   { id: 'classic', label: 'Classic 1-bit' },
@@ -1268,12 +1269,28 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     })
   }
 
+  const DEV_GUIDE_SEEDED_KEY = 'desktop.devGuideSeeded.v1'
+  async function ensureDevGuide({ force = false } = {}) {
+    if (!force && prefs.get(DEV_GUIDE_SEEDED_KEY, false) === true) return
+    prefs.set(DEV_GUIDE_SEEDED_KEY, true)
+    const exists = await kernel.vfs.exists(H84_DEV_GUIDE_PATH)
+    if (!exists || force) {
+      await kernel.vfs.writeText(H84_DEV_GUIDE_PATH, H84_DEV_GUIDE_MD)
+    }
+  }
+
+  async function openDevGuide() {
+    await ensureDevGuide({ force: !(await kernel.vfs.exists(H84_DEV_GUIDE_PATH)) })
+    openApp('finder', { editFile: H84_DEV_GUIDE_PATH })
+  }
+
   // --- Menu Bar Dropdowns ---
   let openMenu = null
   const menubarEl = macWrap.querySelector('.h84-menubar')
   const MENUS = {
     apple: () => [
       { label: "About Hello '84…", run: () => showAlertBanner(`Hello '84 v${packageInfo.version} — 1984 Macintosh + Hello '84 OS.`, 'info') },
+      { label: lang === 'en' ? '.h84 Developer Guide…' : '开发者指南 (.h84 SDK)…', run: () => { openDevGuide().catch(() => {}) } },
       { sep: true },
       { label: lang === 'en' ? 'Replay Boot Screen' : '重播 hello. 开机动画', run: () => playBoot(true) },
       { label: prefs.get('skipBoot', false) ? (lang === 'en' ? '✓ Skip Boot Screen' : '✓ 跳过首次开机动画') : (lang === 'en' ? 'Skip Boot Screen' : '跳过首次开机动画'), run: () => {
@@ -1587,6 +1604,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       miniWrap.classList.remove('is-alerting')
       clampToViewport()
       playBoot(false)
+      ensureDevGuide().catch(() => {})
       layoutDesktopIcons()
       if (!openWindows.size) openApp('mini-dsh')
     }

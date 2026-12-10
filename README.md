@@ -31,6 +31,16 @@ dsh plugin --profile web add dsh-hello84
 
 重新启动相应的 DSH，点击角落的小 Mac，在它的 Apple 菜单中选择 **About Hello '84…**，可查看已加载的插件版本。
 
+## 0.6.0 Hello '84 OS 升级亮点
+
+从 `0.6.0` 起，`dsh-hello84` 正式升级为 **100% 纯前端沙盒运行的微型操作系统（Hello '84 OS）**——插件本体收敛为稳定的 9 核 ROM 固件 + 浏览器微内核，新软件无需发版即可动态生长：
+
+- **统一 OPFS 硬盘（五端实时共享）**：`/home`（含 `/home/Desktop`）、`/apps`、`/bin`、`/tmp` 持久化于浏览器原生 OPFS，**Terminal + Finder + 桌面 + `.h84` 应用 + WASI 二进制** 共享同一块硬盘（在终端 `echo "hi" > /home/Desktop/note.md`，桌面立刻出现图标）。
+- **`.h84` 零构建应用运行时 + Mini DSH App 工厂**：每个 `.h84` 应用运行在 `sandbox="allow-scripts"` 隔离沙盒中，自动注入 System 6 1-bit UI Kit（跟随 Classic / CRT Green / CRT Amber 配色）与权限受控的 `window.H84` SDK（`fs` / `ai` / `host` / `proc` / `ui`）。可直接让 **Mini DSH** 现场生成、安装、热重载与排错 `.h84` 应用。
+- **Web Worker WASI 运行时（`/bin/*.wasm`）**：零依赖实现 `wasi_snapshot_preview1`，在 Inline Blob Web Worker 中运行真实 `wasm32-wasip1` 二进制（支持 `wasm install-demo` / `wasm install <name> <url>` / 拖入 `.wasm` 到桌面，直接接入 Terminal 管道如 `cat /page/title | upper`）。
+- **真·Macintosh 鼠标桌面 & `Finder '84`**：桌面实时挂载 `/home/Desktop`，支持自由拖拽图标、空白处右键新建、鼠标拉框多选成组移动、窗口右下角经典 1984 拖拽缩放与 System 6 划动菜单栏；`Finder '84` 支持图标/列表双视图、拖拽移动、原地重命名与整盘 `.h84.dsk.json` 备份/恢复。
+- **SoftDisk 软盘商店 & 内置开发者指南**：内置 9 款官方 `.h84` 软盘（含 `1-bit Reader`、`Pomodoro`、`Chat Distiller`、`WASM Lab` 及迁出的 `DevKit`、`Calc`、`MacPaint`、`Mines`、`Floppy`），支持远程 `registry.json` 源与桌面拖拽 `.h84.json` 安装。首次展开会在桌面自动放置 `H84-DEV-GUIDE.md`（也可通过 Apple 菜单 → **开发者指南 (.h84 SDK)…** 打开，或直接阅读 [docs/H84_APP_SPEC.md](./docs/H84_APP_SPEC.md)）。
+
 ## 0.5.0 使用指南
 
 右击角落的小 Mac，选择 **控制面板（设置）**。展开后也可在桌面打开 **Control Panel**，或在 Terminal 输入 `open settings`。
