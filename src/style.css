@@ -669,6 +669,20 @@ button, input, textarea, select { font: inherit; color: inherit; }
   opacity: 0.85;
   cursor: grabbing;
 }
+.h84-desk-icon.is-selected .h84-desk-glyph {
+  filter: invert(1);
+}
+.h84-desk-icon.is-selected .h84-desk-label {
+  background: var(--h84-invert-bg);
+  color: var(--h84-invert-fg);
+}
+.h84-marquee {
+  position: absolute;
+  border: 1px dashed var(--h84-fg);
+  background: rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 15;
+}
 .h84-desk-icon:hover .h84-desk-glyph {
   transform: translateY(-1px);
   filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.28));

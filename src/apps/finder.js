@@ -1,9 +1,11 @@
-// Hello '84 OS — Finder '84 (Real OPFS File Manager & Whole-Disk Backup)
+// Hello '84 OS — Finder '84 (Macintosh Icon/List View, Drag-to-Move, Inline Rename, Context Menu & Whole-Disk Backup)
 
 import { getLang } from '../i18n.js'
+import { pixelIcon } from '../icons.js'
 import { normalizeVfsPath } from '../kernel/vfs.js'
 
 const ROOTS = [
+  { path: '/home/Desktop', label: 'Desktop' },
   { path: '/home', label: '/home' },
   { path: '/apps', label: '/apps' },
   { path: '/bin', label: '/bin' },
@@ -15,6 +17,12 @@ function formatBytes(n) {
   if (v < 1024) return `${v} B`
   if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`
   return `${(v / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function parentDirOf(absPath) {
+  const parts = normalizeVfsPath(absPath).split('/').filter(Boolean)
+  parts.pop()
+  return '/' + parts.join('/')
 }
 
 async function dumpDirectory(vfs, dirPath, out = {}) {
@@ -32,15 +40,17 @@ async function dumpDirectory(vfs, dirPath, out = {}) {
   return out
 }
 
-export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
+export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, editFile, notify }) {
   const en = getLang(win) === 'en'
-  let cwd = '/home'
-  let selectedFile = null
-  let editing = false
+  let cwd = initialPath ? normalizeVfsPath(initialPath) : '/home'
+  let viewMode = 'icon' // 'icon' | 'list'
+  let selectedPath = null
+  let renamingPath = null
+  let editingFile = null
 
   const root = doc.createElement('div')
   root.className = 'h84-finder'
-  root.style.cssText = 'display:flex;flex-direction:column;height:100%;font-size:11px;'
+  root.style.cssText = 'position:relative;display:flex;flex-direction:column;height:100%;font-size:11px;user-select:none;'
 
   // Toolbar
   const toolbar = doc.createElement('div')
@@ -55,6 +65,11 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
   const pathLabel = doc.createElement('span')
   pathLabel.dataset.finderPath = ''
   pathLabel.style.cssText = 'flex:1;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+
+  const viewBtn = doc.createElement('button')
+  viewBtn.type = 'button'
+  viewBtn.className = 'h84-btn'
+  viewBtn.dataset.finderAct = 'toggle-view'
 
   const newFileBtn = doc.createElement('button')
   newFileBtn.type = 'button'
@@ -72,9 +87,9 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
   backupBtn.type = 'button'
   backupBtn.className = 'h84-btn'
   backupBtn.dataset.finderAct = 'backup'
-  backupBtn.textContent = en ? 'Backup .dsk' : '整盘备份'
+  backupBtn.textContent = en ? 'Backup' : '备份'
 
-  toolbar.append(upBtn, pathLabel, newFileBtn, newDirBtn, backupBtn)
+  toolbar.append(upBtn, pathLabel, viewBtn, newFileBtn, newDirBtn, backupBtn)
 
   // Main split pane: sidebar + content
   const main = doc.createElement('div')
@@ -93,9 +108,34 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
     b.textContent = r.label
     b.addEventListener('click', () => {
       cwd = r.path
-      selectedFile = null
-      editing = false
+      selectedPath = null
+      renamingPath = null
+      editingFile = null
       render()
+    })
+    // Allow dropping files onto sidebar directories
+    b.addEventListener('dragover', e => {
+      e.preventDefault()
+      b.style.outline = '1px dashed var(--h84-fg)'
+    })
+    b.addEventListener('dragleave', () => {
+      b.style.outline = ''
+    })
+    b.addEventListener('drop', async e => {
+      e.preventDefault()
+      e.stopPropagation()
+      b.style.outline = ''
+      const srcPath = e.dataTransfer?.getData('text/h84-vfs-path')
+      if (!srcPath) return
+      const baseName = srcPath.split('/').pop()
+      const dstPath = normalizeVfsPath(`${r.path}/${baseName}`)
+      try {
+        await kernel.vfs.move(srcPath, dstPath)
+        statusBar.textContent = en ? `Moved to ${dstPath}` : `已移动到 ${dstPath}`
+        render()
+      } catch (err) {
+        statusBar.textContent = `ERR: ${err?.message || err}`
+      }
     })
     sidebar.append(b)
     sideBtns.set(r.path, b)
@@ -104,16 +144,18 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
   const content = doc.createElement('div')
   content.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;'
 
-  const listEl = doc.createElement('div')
-  listEl.dataset.finderList = ''
-  listEl.style.cssText = 'flex:1;overflow:auto;padding:4px 6px;display:flex;flex-direction:column;gap:3px;'
+  const canvasEl = doc.createElement('div')
+  canvasEl.dataset.finderList = ''
+  canvasEl.style.cssText = 'flex:1;overflow:auto;padding:6px;'
 
+  // Built-in text editor pane
   const editorWrap = doc.createElement('div')
   editorWrap.hidden = true
   editorWrap.style.cssText = 'flex:1;display:flex;flex-direction:column;padding:6px;gap:5px;min-height:0;'
   const editorHeader = doc.createElement('div')
   editorHeader.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:4px;'
   const editorTitle = doc.createElement('strong')
+  editorTitle.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
   const editorBtns = doc.createElement('div')
   editorBtns.style.cssText = 'display:flex;gap:4px;'
   const saveEditBtn = doc.createElement('button')
@@ -128,25 +170,88 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
   editorHeader.append(editorTitle, editorBtns)
 
   const editorArea = doc.createElement('textarea')
-  editorArea.style.cssText = 'flex:1;width:100%;resize:none;border:1px solid var(--h84-fg);background:var(--h84-bg);color:var(--h84-fg);font:11px/1.4 ui-monospace,monospace;padding:5px;'
+  editorArea.style.cssText = 'flex:1;width:100%;resize:none;border:1px solid var(--h84-fg);background:var(--h84-bg);color:var(--h84-fg);font:11px/1.4 ui-monospace,monospace;padding:5px;user-select:text;'
   editorWrap.append(editorHeader, editorArea)
 
-  content.append(listEl, editorWrap)
+  content.append(canvasEl, editorWrap)
   main.append(sidebar, content)
 
   const statusBar = doc.createElement('div')
   statusBar.style.cssText = 'padding:3px 6px;font-size:10px;opacity:0.8;border-top:1px dotted var(--h84-fg);'
 
-  root.append(toolbar, main, statusBar)
+  // In-window Finder context menu
+  const menuEl = doc.createElement('div')
+  menuEl.className = 'h84-dropdown'
+  menuEl.hidden = true
+  menuEl.style.cssText = 'position:absolute;z-index:40;min-width:130px;'
+
+  root.append(toolbar, main, statusBar, menuEl)
+
+  function closeMenu() {
+    menuEl.hidden = true
+  }
+
+  function showMenu(clientX, clientY, items) {
+    menuEl.replaceChildren()
+    for (const item of items) {
+      const btn = doc.createElement('button')
+      btn.type = 'button'
+      btn.className = 'h84-drop-item'
+      btn.textContent = item.label
+      btn.addEventListener('click', e => {
+        e.stopPropagation()
+        closeMenu()
+        item.run()
+      })
+      menuEl.append(btn)
+    }
+    const rect = root.getBoundingClientRect()
+    const x = Math.max(4, Math.min(Math.max(4, rect.width - 140), clientX - rect.left))
+    const y = Math.max(4, Math.min(Math.max(4, rect.height - items.length * 26 - 10), clientY - rect.top))
+    menuEl.style.left = `${x}px`
+    menuEl.style.top = `${y}px`
+    menuEl.hidden = false
+  }
+
+  root.addEventListener('pointerdown', e => {
+    if (!menuEl.hidden && !e.target.closest('.h84-dropdown')) closeMenu()
+  })
+
+  async function nextUniqueName(dir, base, ext = '') {
+    let candidate = `${base}${ext}`
+    let i = 2
+    while (await kernel.vfs.exists(normalizeVfsPath(`${dir}/${candidate}`))) {
+      candidate = `${base}-${i}${ext}`
+      i++
+    }
+    return candidate
+  }
+
+  async function createNewFile() {
+    const name = await nextUniqueName(cwd, 'untitled', '.txt')
+    const target = normalizeVfsPath(`${cwd}/${name}`)
+    await kernel.vfs.writeText(target, '')
+    selectedPath = target
+    renamingPath = target
+    await render()
+  }
+
+  async function createNewFolder() {
+    const name = await nextUniqueName(cwd, 'folder')
+    const target = normalizeVfsPath(`${cwd}/${name}`)
+    await kernel.vfs.ensureDir(target)
+    selectedPath = target
+    renamingPath = target
+    await render()
+  }
 
   async function openTextEditor(absPath) {
     try {
       const text = await kernel.vfs.readText(absPath)
-      selectedFile = absPath
-      editing = true
+      editingFile = absPath
       editorTitle.textContent = absPath
       editorArea.value = text
-      listEl.hidden = true
+      canvasEl.hidden = true
       editorWrap.hidden = false
       statusBar.textContent = `${absPath} (${formatBytes(text.length)})`
     } catch (err) {
@@ -154,54 +259,95 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
     }
   }
 
+  async function openEntry(entry, abs) {
+    if (cwd === '/apps' && entry.kind === 'directory') {
+      desktopApi?.openApp?.(entry.name)
+      return
+    }
+    if (entry.kind === 'directory') {
+      cwd = abs
+      selectedPath = null
+      renamingPath = null
+      render()
+      return
+    }
+    if (cwd === '/bin' && entry.name.endsWith('.wasm')) {
+      statusBar.textContent = `Running ${entry.name}...`
+      try {
+        const res = await kernel.proc.exec(abs, [])
+        statusBar.textContent = `[exit=${res.exitCode}] ${(res.stdout || res.stderr || '(no output)').trim().slice(0, 80)}`
+      } catch (err) {
+        statusBar.textContent = `ERR: ${err?.message || err}`
+      }
+      return
+    }
+    await openTextEditor(abs)
+  }
+
+  async function deleteEntry(entry, abs) {
+    if (cwd === '/apps' && entry.kind === 'directory') {
+      await kernel.apps.removeApp(entry.name)
+    } else {
+      await kernel.vfs.remove(abs, { recursive: true })
+    }
+    if (selectedPath === abs) selectedPath = null
+    if (renamingPath === abs) renamingPath = null
+    render()
+  }
+
+  async function commitRename(oldAbs, nextRawName) {
+    const clean = String(nextRawName || '').trim().replace(/[\\/]/g, '')
+    renamingPath = null
+    if (!clean) {
+      render()
+      return
+    }
+    const nextAbs = normalizeVfsPath(`${parentDirOf(oldAbs)}/${clean}`)
+    if (nextAbs !== oldAbs) {
+      try {
+        await kernel.vfs.move(oldAbs, nextAbs)
+        selectedPath = nextAbs
+      } catch (err) {
+        statusBar.textContent = `Rename ERR: ${err?.message || err}`
+      }
+    }
+    render()
+  }
+
   saveEditBtn.addEventListener('click', async () => {
-    if (!selectedFile) return
+    if (!editingFile) return
     try {
-      await kernel.vfs.writeText(selectedFile, editorArea.value)
-      statusBar.textContent = en ? `Saved ${selectedFile}` : `已保存 ${selectedFile}`
-      notify?.(en ? `Saved ${selectedFile}` : `已保存 ${selectedFile}`)
+      await kernel.vfs.writeText(editingFile, editorArea.value)
+      statusBar.textContent = en ? `Saved ${editingFile}` : `已保存 ${editingFile}`
+      notify?.(en ? `Saved ${editingFile}` : `已保存 ${editingFile}`)
     } catch (err) {
       statusBar.textContent = `ERR: ${err?.message || err}`
     }
   })
 
   closeEditBtn.addEventListener('click', () => {
-    editing = false
-    selectedFile = null
+    editingFile = null
     editorWrap.hidden = true
-    listEl.hidden = false
+    canvasEl.hidden = false
     render()
   })
 
   upBtn.addEventListener('click', () => {
-    if (editing) {
-      closeEditBtn.click()
-      return
-    }
+    if (editingFile) { closeEditBtn.click(); return }
     if (cwd === '/') return
-    const parts = cwd.split('/').filter(Boolean)
-    parts.pop()
-    cwd = '/' + parts.join('/')
+    cwd = parentDirOf(cwd)
+    selectedPath = null
+    renamingPath = null
     render()
   })
 
-  newFileBtn.addEventListener('click', async () => {
-    const raw = win.prompt?.(en ? 'New file name:' : '新建文件名（如 note.md）：', 'untitled.txt')
-    const name = String(raw || '').trim().replace(/[\\/]/g, '')
-    if (!name) return
-    const target = normalizeVfsPath(`${cwd}/${name}`)
-    await kernel.vfs.writeText(target, '')
-    await render()
-    await openTextEditor(target)
+  viewBtn.addEventListener('click', () => {
+    viewMode = viewMode === 'icon' ? 'list' : 'icon'
+    render()
   })
 
-  newDirBtn.addEventListener('click', async () => {
-    const raw = win.prompt?.(en ? 'New folder name:' : '新建目录名：', 'folder')
-    const name = String(raw || '').trim().replace(/[\\/]/g, '')
-    if (!name) return
-    await kernel.vfs.ensureDir(normalizeVfsPath(`${cwd}/${name}`))
-    await render()
-  })
+  newFileBtn.addEventListener('click', () => createNewFile())
+  newDirBtn.addEventListener('click', () => createNewFolder())
 
   backupBtn.addEventListener('click', async () => {
     statusBar.textContent = en ? 'Packing disk backup...' : '正在打包整盘镜像...'
@@ -221,112 +367,235 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, notify }) {
     }
   })
 
+  canvasEl.addEventListener('click', e => {
+    if (e.target === canvasEl) {
+      selectedPath = null
+      renamingPath = null
+      render()
+    }
+  })
+
+  canvasEl.addEventListener('contextmenu', e => {
+    if (e.target !== canvasEl) return
+    e.preventDefault()
+    e.stopPropagation()
+    showMenu(e.clientX, e.clientY, [
+      { label: en ? 'New File' : '新建文件', run: () => createNewFile() },
+      { label: en ? 'New Folder' : '新建文件夹', run: () => createNewFolder() },
+      { label: viewMode === 'icon' ? (en ? 'List View' : '切换列表视图') : (en ? 'Icon View' : '切换图标视图'), run: () => { viewMode = viewMode === 'icon' ? 'list' : 'icon'; render() } },
+      { label: en ? 'Refresh' : '刷新', run: () => render() },
+    ])
+  })
+
+  function iconKindFor(entry) {
+    if (cwd === '/apps' && entry.kind === 'directory') return 'floppy'
+    if (entry.kind === 'directory') return 'folder'
+    if (entry.name.endsWith('.wasm')) return 'gear'
+    return 'doc'
+  }
+
   async function render() {
     const backend = await kernel.vfs.backendName()
     pathLabel.textContent = cwd
+    viewBtn.textContent = viewMode === 'icon' ? (en ? '≡ List' : '≡ 列表') : (en ? '⊞ Icons' : '⊞ 图标')
+
     for (const [p, b] of sideBtns.entries()) {
-      const active = cwd === p || cwd.startsWith(p + '/')
+      const active = cwd === p || (p !== '/home' && cwd.startsWith(p + '/'))
       b.style.fontWeight = active ? 'bold' : 'normal'
       b.style.textDecoration = active ? 'underline' : 'none'
     }
-    if (editing) return
+    if (editingFile) return
 
-    listEl.hidden = false
+    canvasEl.hidden = false
     editorWrap.hidden = true
-    listEl.replaceChildren()
+    canvasEl.replaceChildren()
 
     const entries = await kernel.vfs.list(cwd)
     if (!entries.length) {
       const empty = doc.createElement('div')
-      empty.style.cssText = 'opacity:0.65;padding:8px 2px;'
-      empty.textContent = en ? '(empty folder)' : '（空目录）'
-      listEl.append(empty)
+      empty.style.cssText = 'opacity:0.65;padding:12px 4px;'
+      empty.textContent = en ? '(empty folder — right-click to create a file or folder)' : '（空目录 — 右键空白处可新建文件或文件夹）'
+      canvasEl.append(empty)
       statusBar.textContent = `${backend.toUpperCase()} · 0 items`
       return
     }
 
+    const container = doc.createElement('div')
+    if (viewMode === 'icon') {
+      container.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px 4px;align-items:start;'
+    } else {
+      container.style.cssText = 'display:flex;flex-direction:column;gap:2px;'
+    }
+
     for (const entry of entries) {
       const abs = normalizeVfsPath(`${cwd}/${entry.name}`)
-      const row = doc.createElement('div')
-      row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:3px 5px;border:1px solid transparent;'
-      row.dataset.finderEntry = abs
+      const isSelected = selectedPath === abs
+      const isRenaming = renamingPath === abs
 
-      const nameBtn = doc.createElement('button')
-      nameBtn.type = 'button'
-      nameBtn.style.cssText = 'flex:1;text-align:left;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
-      const icon = entry.kind === 'directory' ? '📁' : entry.name.endsWith('.wasm') ? '⚙' : '📄'
-      nameBtn.textContent = `${icon} ${entry.name}`
-      nameBtn.addEventListener('click', () => {
-        if (entry.kind === 'directory') {
-          cwd = abs
-          render()
-        } else if (!entry.name.endsWith('.wasm')) {
-          openTextEditor(abs)
+      const item = doc.createElement('div')
+      item.dataset.finderEntry = abs
+      item.draggable = !isRenaming
+
+      if (viewMode === 'icon') {
+        item.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 2px;cursor:pointer;border:1px solid transparent;'
+      } else {
+        item.style.cssText = 'display:flex;align-items:center;gap:6px;padding:3px 5px;cursor:pointer;border:1px solid transparent;'
+        if (isSelected) {
+          item.style.background = 'var(--h84-invert-bg, var(--h84-fg))'
+          item.style.color = 'var(--h84-invert-fg, var(--h84-bg))'
         }
-      })
-
-      const sizeEl = doc.createElement('span')
-      sizeEl.style.cssText = 'font-size:10px;opacity:0.65;white-space:nowrap;'
-      sizeEl.textContent = entry.kind === 'directory' ? 'DIR' : formatBytes(entry.size)
-
-      const acts = doc.createElement('div')
-      acts.style.cssText = 'display:flex;gap:3px;'
-
-      if (cwd === '/apps' && entry.kind === 'directory') {
-        const runAppBtn = doc.createElement('button')
-        runAppBtn.type = 'button'
-        runAppBtn.className = 'h84-btn'
-        runAppBtn.textContent = en ? 'Open' : '启动'
-        runAppBtn.addEventListener('click', () => desktopApi?.openApp?.(entry.name))
-        acts.append(runAppBtn)
       }
 
-      if (cwd === '/bin' && entry.name.endsWith('.wasm')) {
-        const runBinBtn = doc.createElement('button')
-        runBinBtn.type = 'button'
-        runBinBtn.className = 'h84-btn'
-        runBinBtn.textContent = en ? 'Run' : '运行'
-        runBinBtn.addEventListener('click', async () => {
-          statusBar.textContent = `Running ${entry.name}...`
+      const glyph = doc.createElement('span')
+      glyph.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;'
+      glyph.append(pixelIcon(doc, iconKindFor(entry), viewMode === 'icon' ? 32 : 16))
+      if (viewMode === 'icon' && isSelected) {
+        glyph.style.filter = 'invert(1)'
+      }
+
+      let labelNode
+      if (isRenaming) {
+        const input = doc.createElement('input')
+        input.type = 'text'
+        input.value = entry.name
+        input.dataset.finderRename = abs
+        input.style.cssText = 'width:68px;font:10px/1.2 inherit;border:1px solid var(--h84-fg);background:var(--h84-bg);color:var(--h84-fg);padding:1px 3px;text-align:center;user-select:text;'
+        input.addEventListener('keydown', e => {
+          e.stopPropagation()
+          if (e.key === 'Enter') commitRename(abs, input.value)
+          else if (e.key === 'Escape') { renamingPath = null; render() }
+        })
+        input.addEventListener('blur', () => commitRename(abs, input.value))
+        win.setTimeout(() => { try { input.focus(); input.select() } catch {} }, 0)
+        labelNode = input
+      } else {
+        const span = doc.createElement('span')
+        span.textContent = entry.name
+        if (viewMode === 'icon') {
+          span.style.cssText = 'font-size:10px;line-height:1.2;text-align:center;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 3px;'
+          if (isSelected) {
+            span.style.background = 'var(--h84-invert-bg, var(--h84-fg))'
+            span.style.color = 'var(--h84-invert-fg, var(--h84-bg))'
+          }
+        } else {
+          span.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+        }
+        labelNode = span
+      }
+
+      item.append(glyph, labelNode)
+
+      if (viewMode === 'list') {
+        const sizeEl = doc.createElement('span')
+        sizeEl.style.cssText = 'font-size:10px;opacity:0.7;white-space:nowrap;'
+        sizeEl.textContent = entry.kind === 'directory' ? 'DIR' : formatBytes(entry.size)
+        item.append(sizeEl)
+      }
+
+      // Click to select, double-click to open
+      item.addEventListener('click', e => {
+        e.stopPropagation()
+        if (isRenaming) return
+        selectedPath = abs
+        render()
+      })
+      item.addEventListener('dblclick', e => {
+        e.stopPropagation()
+        if (isRenaming) return
+        openEntry(entry, abs)
+      })
+
+      // Context menu on item
+      item.addEventListener('contextmenu', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        selectedPath = abs
+        const items = [
+          { label: en ? 'Open' : '打开', run: () => openEntry(entry, abs) },
+        ]
+        if (cwd !== '/apps') {
+          items.push({ label: en ? 'Rename' : '重命名', run: () => { renamingPath = abs; render() } })
+        }
+        if (entry.kind === 'file' && !entry.name.endsWith('.wasm')) {
+          items.push({
+            label: en ? 'Export File' : '导出文件',
+            run: async () => {
+              const text = await kernel.vfs.readText(abs)
+              desktopApi?.downloadTextFile?.(entry.name, text)
+            },
+          })
+        }
+        items.push({ label: en ? 'Delete' : '删除', run: () => deleteEntry(entry, abs) })
+        showMenu(e.clientX, e.clientY, items)
+      })
+
+      // Drag start & drop-into-folder
+      item.addEventListener('dragstart', e => {
+        e.dataTransfer?.setData('text/h84-vfs-path', abs)
+      })
+      if (entry.kind === 'directory' && cwd !== '/apps') {
+        item.addEventListener('dragover', e => {
+          e.preventDefault()
+          item.style.border = '1px dashed var(--h84-fg)'
+        })
+        item.addEventListener('dragleave', () => {
+          item.style.border = '1px solid transparent'
+        })
+        item.addEventListener('drop', async e => {
+          e.preventDefault()
+          e.stopPropagation()
+          item.style.border = '1px solid transparent'
+          const srcPath = e.dataTransfer?.getData('text/h84-vfs-path')
+          if (!srcPath || srcPath === abs) return
+          const baseName = srcPath.split('/').pop()
+          const dstPath = normalizeVfsPath(`${abs}/${baseName}`)
           try {
-            const res = await kernel.proc.exec(abs, [])
-            statusBar.textContent = `[exit=${res.exitCode}] ${(res.stdout || res.stderr || '(no output)').trim().slice(0, 80)}`
+            await kernel.vfs.move(srcPath, dstPath)
+            statusBar.textContent = en ? `Moved into ${entry.name}/` : `已移入 ${entry.name}/`
+            render()
           } catch (err) {
             statusBar.textContent = `ERR: ${err?.message || err}`
           }
         })
-        acts.append(runBinBtn)
       }
 
-      const delBtn = doc.createElement('button')
-      delBtn.type = 'button'
-      delBtn.className = 'h84-btn'
-      delBtn.textContent = '×'
-      delBtn.title = en ? 'Delete' : '删除'
-      delBtn.addEventListener('click', async () => {
-        if (cwd === '/apps' && entry.kind === 'directory') {
-          await kernel.apps.removeApp(entry.name)
-        } else {
-          await kernel.vfs.remove(abs, { recursive: true })
-        }
-        render()
-      })
-      acts.append(delBtn)
-
-      row.append(nameBtn, sizeEl, acts)
-      listEl.append(row)
+      container.append(item)
     }
 
+    canvasEl.append(container)
     statusBar.textContent = `${backend.toUpperCase()} · ${entries.length} ${en ? 'items' : '项'}`
   }
 
-  const unsub = kernel.apps.subscribe(() => {
+  const unsubApps = kernel.apps.subscribe(() => {
     if (cwd === '/apps') render().catch(() => {})
   })
-  render().catch(() => {})
+  const unsubVfs = kernel.vfs.subscribe(() => {
+    if (!editingFile && !renamingPath) render().catch(() => {})
+  })
+
+  if (editFile) {
+    openTextEditor(normalizeVfsPath(editFile)).catch(() => render())
+  } else {
+    render().catch(() => {})
+  }
 
   return {
     element: root,
-    destroy() { unsub() },
+    openPath(nextPath, { editFile: nextEdit } = {}) {
+      if (nextEdit) {
+        cwd = parentDirOf(nextEdit)
+        openTextEditor(normalizeVfsPath(nextEdit))
+      } else if (nextPath) {
+        editingFile = null
+        cwd = normalizeVfsPath(nextPath)
+        selectedPath = null
+        renamingPath = null
+        render()
+      }
+    },
+    destroy() {
+      unsubApps()
+      unsubVfs()
+    },
   }
 }

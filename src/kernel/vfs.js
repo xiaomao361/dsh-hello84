@@ -253,6 +253,13 @@ function createOpfsBackend(rootDirHandle) {
 
 export function createKernelVfs(win = globalThis.window) {
   let backendPromise = null
+  const listeners = new Set()
+
+  function emit(event) {
+    for (const fn of listeners) {
+      try { fn(event) } catch {}
+    }
+  }
 
   async function getBackend() {
     if (!backendPromise) {
@@ -264,6 +271,7 @@ export function createKernelVfs(win = globalThis.window) {
             const osRoot = await opfsRoot.getDirectoryHandle(OPFS_ROOT_DIR, { create: true })
             const backend = createOpfsBackend(osRoot)
             await backend.ensureDir('/home')
+            await backend.ensureDir('/home/Desktop')
             await backend.ensureDir('/apps')
             await backend.ensureDir('/bin')
             await backend.ensureDir('/tmp')
@@ -272,6 +280,7 @@ export function createKernelVfs(win = globalThis.window) {
         } catch {}
         const fallback = createMemoryBackend(win)
         await fallback.ensureDir('/home')
+        await fallback.ensureDir('/home/Desktop')
         await fallback.ensureDir('/apps')
         await fallback.ensureDir('/bin')
         await fallback.ensureDir('/tmp')
@@ -281,14 +290,35 @@ export function createKernelVfs(win = globalThis.window) {
     return backendPromise
   }
 
+  async function copyRecursive(b, srcPath, dstPath) {
+    const entries = await b.list(srcPath)
+    await b.ensureDir(dstPath)
+    for (const e of entries) {
+      const from = normalizeVfsPath(`${srcPath}/${e.name}`)
+      const to = normalizeVfsPath(`${dstPath}/${e.name}`)
+      if (e.kind === 'directory') {
+        await copyRecursive(b, from, to)
+      } else {
+        const bytes = await b.readBytes(from)
+        await b.writeBytes(to, bytes)
+      }
+    }
+  }
+
   return {
+    subscribe(fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
     async backendName() {
       const b = await getBackend()
       return b.backend
     },
     async ensureDir(path) {
       const b = await getBackend()
-      return b.ensureDir(normalizeVfsPath(path))
+      const norm = normalizeVfsPath(path)
+      await b.ensureDir(norm)
+      emit({ type: 'mkdir', path: norm })
     },
     async readText(path) {
       const b = await getBackend()
@@ -300,11 +330,15 @@ export function createKernelVfs(win = globalThis.window) {
     },
     async writeText(path, content) {
       const b = await getBackend()
-      return b.writeText(normalizeVfsPath(path), content)
+      const norm = normalizeVfsPath(path)
+      await b.writeText(norm, content)
+      emit({ type: 'write', path: norm })
     },
     async writeBytes(path, bytes) {
       const b = await getBackend()
-      return b.writeBytes(normalizeVfsPath(path), bytes)
+      const norm = normalizeVfsPath(path)
+      await b.writeBytes(norm, bytes)
+      emit({ type: 'write', path: norm })
     },
     async list(path = '/') {
       const b = await getBackend()
@@ -312,7 +346,37 @@ export function createKernelVfs(win = globalThis.window) {
     },
     async remove(path, opts) {
       const b = await getBackend()
-      return b.remove(normalizeVfsPath(path), opts)
+      const norm = normalizeVfsPath(path)
+      const ok = await b.remove(norm, opts)
+      if (ok) emit({ type: 'remove', path: norm })
+      return ok
+    },
+    async move(srcPath, dstPath) {
+      const b = await getBackend()
+      const src = normalizeVfsPath(srcPath)
+      const dst = normalizeVfsPath(dstPath)
+      if (src === dst) return true
+      if (src === '/' || dst === '/') throw new Error('Cannot move root directory')
+      if (dst.startsWith(src + '/')) throw new Error('Cannot move a folder into itself')
+      if (!(await b.exists(src))) throw new Error(`ENOENT: ${src}`)
+
+      // Determine whether src is a file or directory
+      let isDir = false
+      try {
+        await b.readBytes(src)
+      } catch {
+        isDir = true
+      }
+
+      if (isDir) {
+        await copyRecursive(b, src, dst)
+      } else {
+        const bytes = await b.readBytes(src)
+        await b.writeBytes(dst, bytes)
+      }
+      await b.remove(src, { recursive: true })
+      emit({ type: 'move', from: src, to: dst })
+      return true
     },
     async exists(path) {
       const b = await getBackend()
