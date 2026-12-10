@@ -61,6 +61,11 @@ test('SoftDisk Store installs 1-bit Reader from catalog onto desktop and opens s
     const dynIcon = widget.shadow.querySelector('.h84-desk-icon[data-h84-app="reader-1bit"]')
     assert.ok(dynIcon, '1-bit Reader icon should mount on desktop after store install')
 
+    // File association: .md files should resolve to installed 1-bit Reader
+    const mdHandlers = await widget.kernel.apps.findAppsForFile('/home/Desktop/H84-DEV-GUIDE.md')
+    assert.equal(mdHandlers.length, 1)
+    assert.equal(mdHandlers[0].id, 'reader-1bit')
+
     widget.openApp('reader-1bit')
     await flushAsync()
     const readerWin = widget.shadow.querySelector('.h84-win[data-app="reader-1bit"]')

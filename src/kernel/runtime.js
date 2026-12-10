@@ -44,6 +44,7 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
     });
   }
 
+  const openFileListeners = [];
   window.addEventListener('message', (ev) => {
     const msg = ev && ev.data;
     if (!msg || msg.__h84Nonce !== NONCE) return;
@@ -56,6 +57,10 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
       else slot.reject(new Error(msg.error || 'Syscall failed'));
     } else if (msg.type === 'theme') {
       document.documentElement.dataset.mode = msg.mode || 'classic';
+    } else if (msg.type === 'openFile' && msg.path) {
+      for (const fn of openFileListeners) {
+        try { fn(msg.path); } catch {}
+      }
     }
   });
 
@@ -92,6 +97,7 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
     }),
     app: Object.freeze({
       info: () => call('app.info', {}),
+      onOpenFile: (cb) => { if (typeof cb === 'function') openFileListeners.push(cb); },
     }),
   });
   document.documentElement.dataset.mode = ${JSON.stringify(screenMode)};
@@ -108,7 +114,7 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
   return `<!doctype html><html data-mode="${screenMode}"><head>${headInject}</head><body>${src}</body></html>`
 }
 
-export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScreenMode, onTitleChange, notify, fetchImpl }) {
+export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScreenMode, getLaunchFile, onTitleChange, notify, fetchImpl }) {
   const perms = Array.isArray(manifest.permissions) ? manifest.permissions : []
   const appId = manifest.id
 
@@ -127,6 +133,7 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
           version: manifest.version,
           permissions: [...perms],
           screenMode: getScreenMode?.() || 'classic',
+          launchFile: getLaunchFile?.() || null,
         }
 
       case 'ui.notify':
@@ -219,7 +226,7 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
   }
 }
 
-export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, onTitleChange, notify, fetchImpl }) {
+export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, notify, fetchImpl }) {
   const wrap = doc.createElement('div')
   wrap.className = 'h84-sandbox-wrap'
   wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;'
@@ -237,6 +244,7 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
   wrap.append(errBar, iframe)
 
   let currentPkg = pkg
+  let currentLaunchFile = initialFile || null
   let nonce = makeNonce()
   let dispatch = createSyscallDispatcher({
     win,
@@ -244,6 +252,7 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
     kernel,
     bridge,
     getScreenMode,
+    getLaunchFile: () => currentLaunchFile,
     onTitleChange,
     notify,
     fetchImpl,
@@ -300,6 +309,13 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
         iframe.contentWindow?.postMessage({ __h84Nonce: nonce, type: 'theme', mode }, '*')
       } catch {}
     },
+    openFile(filePath) {
+      currentLaunchFile = filePath || null
+      if (!currentLaunchFile) return
+      try {
+        iframe.contentWindow?.postMessage({ __h84Nonce: nonce, type: 'openFile', path: currentLaunchFile }, '*')
+      } catch {}
+    },
     reload(nextPkg) {
       currentPkg = nextPkg
       dispatch = createSyscallDispatcher({
@@ -308,6 +324,7 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
         kernel,
         bridge,
         getScreenMode,
+        getLaunchFile: () => currentLaunchFile,
         onTitleChange,
         notify,
         fetchImpl,

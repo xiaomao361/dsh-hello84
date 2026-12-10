@@ -718,11 +718,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     return { winEl, titleEl }
   }
 
-  async function openH84App(appId) {
+  async function openH84App(appId, appOpts = {}) {
     if (openWindows.has(appId)) {
       const existing = openWindows.get(appId)
       existing.el.hidden = false
       focusWindow(existing.el)
+      if (appOpts?.launchFile) existing.api?.openFile?.(appOpts.launchFile)
       return true
     }
     const pkg = await kernel.apps.getApp(appId)
@@ -734,6 +735,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       kernel,
       bridge,
       getScreenMode: () => screenMode,
+      launchFile: appOpts?.launchFile || null,
       onTitleChange: nextTitle => { if (titleElRef) titleElRef.textContent = nextTitle },
       notify,
       fetchImpl,
@@ -747,6 +749,17 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     })
     titleElRef = titleEl
     return true
+  }
+
+  async function openFileWithSystem(filePath, { preferEditor = false } = {}) {
+    if (!preferEditor) {
+      const handlers = await kernel.apps.findAppsForFile(filePath)
+      if (handlers.length > 0) {
+        await openH84App(handlers[0].id, { launchFile: filePath })
+        return
+      }
+    }
+    openApp('finder', { editFile: filePath })
   }
 
   function downloadTextFile(filename, content) {
@@ -767,9 +780,10 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   }
 
   function openApp(appId, appOpts = {}) {
+    closeCtxMenu()
     const def = APPS.find(a => a.id === appId)
     if (!def) {
-      openH84App(appId).catch(() => {})
+      openH84App(appId, appOpts).catch(() => {})
       return
     }
     if (openWindows.has(appId)) {
@@ -800,7 +814,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       initialPath: appOpts?.initialPath,
       editFile: appOpts?.editFile,
       openSidecarWithPrompt,
-      desktopApi: { openApp, closeApp, downloadTextFile, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
+      desktopApi: { openApp, closeApp, openFileWithSystem, downloadTextFile, applyScreenMode, applySound, applyAmbient, applyLang, resetPosition, petMac },
       getScreenMode: () => screenMode,
       notify,
     }
@@ -1072,19 +1086,30 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         title: entry.name,
         onOpen: () => {
           if (entry.kind === 'directory') openApp('finder', { initialPath: fullPath })
-          else openApp('finder', { editFile: fullPath })
+          else openFileWithSystem(fullPath).catch(() => openApp('finder', { editFile: fullPath }))
         },
-        onContextMenu: e => {
+        onContextMenu: async e => {
           const items = [
             {
               label: `${lang === 'en' ? 'Open' : '打开'} ${entry.name}`,
               run: () => {
                 if (entry.kind === 'directory') openApp('finder', { initialPath: fullPath })
-                else openApp('finder', { editFile: fullPath })
+                else openFileWithSystem(fullPath).catch(() => openApp('finder', { editFile: fullPath }))
               },
             },
           ]
           if (entry.kind === 'file') {
+            const handlers = await kernel.apps.findAppsForFile(fullPath).catch(() => [])
+            for (const h of handlers) {
+              items.push({
+                label: lang === 'en' ? `Open with ${h.name}` : `用 ${h.name} 打开`,
+                run: () => openH84App(h.id, { launchFile: fullPath }),
+              })
+            }
+            items.push({
+              label: lang === 'en' ? 'Edit in Finder' : '用 Finder 编辑器打开',
+              run: () => openApp('finder', { editFile: fullPath }),
+            })
             items.push({
               label: lang === 'en' ? 'Export File' : '导出文件',
               run: async () => {

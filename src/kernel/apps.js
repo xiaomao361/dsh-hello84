@@ -41,6 +41,13 @@ export function validateH84Manifest(raw) {
   const permissions = [...new Set(rawPerms.map(p => String(p || '').trim()).filter(p => ALLOWED_PERMISSIONS.has(p)))]
   if (!permissions.includes('ui')) permissions.push('ui')
 
+  const rawTypes = Array.isArray(raw.fileTypes) ? raw.fileTypes : []
+  const fileTypes = [...new Set(
+    rawTypes
+      .map(t => String(t || '').trim().toLowerCase())
+      .filter(t => /^\.[a-z0-9]{1,12}$/.test(t))
+  )]
+
   return {
     ok: true,
     manifest: {
@@ -53,6 +60,7 @@ export function validateH84Manifest(raw) {
       height,
       icon,
       permissions,
+      fileTypes,
       updatedAt: Date.now(),
     },
   }
@@ -107,6 +115,15 @@ export function createAppRegistry(vfs) {
         } catch {}
       }
       return apps.sort((a, b) => a.name.localeCompare(b.name))
+    },
+
+    async findAppsForFile(filePath) {
+      const lower = String(filePath || '').trim().toLowerCase()
+      const dot = lower.lastIndexOf('.')
+      if (dot < 0) return []
+      const ext = lower.slice(dot)
+      const apps = await this.listApps()
+      return apps.filter(a => Array.isArray(a.fileTypes) && a.fileTypes.includes(ext))
     },
 
     async getApp(appId) {

@@ -5,59 +5,60 @@ const READER_HTML = `<!doctype html>
 <html>
 <head>
 <style>
-  .reader-bar { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+  html, body { height:100%; overflow:hidden; }
+  body { display:flex; flex-direction:column; gap:6px; padding:6px; }
+  .reader-bar { display:flex; gap:4px; align-items:center; flex-wrap:nowrap; }
+  .reader-bar select { flex:1; min-width:90px; }
   .reader-doc {
+    flex:1;
+    min-height:0;
     border: 1px solid var(--border);
     background: var(--bg);
-    padding: 10px 12px;
-    min-height: 180px;
-    max-height: 240px;
+    padding: 8px 10px;
     overflow: auto;
-    line-height: 1.6;
+    line-height: 1.55;
   }
-  .reader-doc h1, .reader-doc h2, .reader-doc h3 { margin: 8px 0 4px; border-bottom: 1px solid var(--border); padding-bottom: 2px; }
+  .reader-doc h1, .reader-doc h2, .reader-doc h3 { margin: 6px 0 4px; border-bottom: 1px solid var(--border); padding-bottom: 2px; }
   .reader-doc blockquote { margin: 6px 0; padding: 4px 8px; border-left: 3px solid var(--border); background: var(--surface); }
   .reader-doc ul { padding-left: 18px; margin: 4px 0; }
+  .reader-doc pre { margin: 6px 0; font-size: 11px; }
+  #src { flex:1; min-height:0; resize:none; }
 </style>
 </head>
 <body>
-  <div class="h84-stack">
-    <div class="reader-bar">
-      <input id="path" value="/home/article.md" style="flex:1;min-width:120px;" placeholder="/home/doc.md" />
-      <button id="load-btn">Load</button>
-      <button id="save-btn">Save</button>
-      <button id="mode-btn">Edit</button>
-      <button id="ai-btn" class="primary">AI Digest</button>
-    </div>
-    <textarea id="src" rows="9" hidden placeholder="Paste Markdown, notes, or raw article text..."></textarea>
-    <article id="view" class="reader-doc"></article>
-    <div class="h84-row h84-between">
-      <span id="status" class="h84-muted">1-bit Reader ready</span>
-      <div class="h84-row">
-        <button id="sm-btn">A-</button>
-        <button id="lg-btn">A+</button>
-      </div>
+  <div class="reader-bar">
+    <select id="picker" title="Select OPFS document"></select>
+    <button id="refresh-btn" title="Refresh files">↻</button>
+    <button id="mode-btn">Edit</button>
+    <button id="save-btn">Save</button>
+    <button id="ai-btn" class="primary">AI</button>
+  </div>
+  <textarea id="src" hidden placeholder="Paste Markdown or notes..."></textarea>
+  <article id="view" class="reader-doc"></article>
+  <div class="h84-row h84-between">
+    <span id="status" class="h84-muted">1-bit Reader ready</span>
+    <div class="h84-row">
+      <button id="sm-btn">A-</button>
+      <button id="lg-btn">A+</button>
     </div>
   </div>
   <script>
-    const pathEl = document.getElementById('path')
+    const pickerEl = document.getElementById('picker')
     const srcEl = document.getElementById('src')
     const viewEl = document.getElementById('view')
     const statusEl = document.getElementById('status')
     const modeBtn = document.getElementById('mode-btn')
     let editing = false
     let fontSize = 12
+    let currentPath = '/home/article.md'
 
     const DEFAULT_MD = [
       '# Hello \\'84 1-bit Reader',
       '',
-      'Welcome to distraction-free **1-bit reading** inside Hello \\'84 OS.',
+      'Pick any **.md / .txt** file from the dropdown above, or double-click any Markdown file on the Desktop / Finder.',
       '',
-      '- Click **Edit** to paste any Markdown or article text',
-      '- Click **Save** to persist to OPFS (/home/*.md)',
-      '- Click **AI Digest** to summarize using your Control Panel model',
-      '',
-      '> Tip: Any .md file saved by Terminal or Mini DSH can be opened right here.',
+      '- **Edit / Save**: edit and persist directly to OPFS',
+      '- **AI**: summarize the open document with your Control Panel model',
     ].join('\\n')
 
     function esc(s) {
@@ -67,7 +68,18 @@ const READER_HTML = `<!doctype html>
       const lines = String(md || '').split(/\\r?\\n/)
       let html = ''
       let inList = false
+      let inCode = false
       for (const line of lines) {
+        if (line.trim().startsWith('\`\`\`')) {
+          if (inList) { html += '</ul>'; inList = false }
+          html += inCode ? '</code></pre>' : '<pre><code>'
+          inCode = !inCode
+          continue
+        }
+        if (inCode) {
+          html += esc(line) + '\\n'
+          continue
+        }
         const t = line.trim()
         if (!t) {
           if (inList) { html += '</ul>'; inList = false }
@@ -94,6 +106,7 @@ const READER_HTML = `<!doctype html>
           html += '<p style="margin:4px 0;">' + fmt(t) + '</p>'
         }
       }
+      if (inCode) html += '</code></pre>'
       if (inList) html += '</ul>'
       return html || '<p class="h84-muted">(empty document)</p>'
     }
@@ -103,6 +116,55 @@ const READER_HTML = `<!doctype html>
       viewEl.style.fontSize = fontSize + 'px'
     }
 
+    async function refreshPicker(selectPath) {
+      const dirs = ['/home/Desktop', '/home']
+      const found = []
+      for (const dir of dirs) {
+        try {
+          const entries = await H84.fs.list(dir)
+          for (const e of entries) {
+            if (e.kind === 'file' && /\\.(md|markdown|txt)$/i.test(e.name)) {
+              found.push(dir + '/' + e.name)
+            }
+          }
+        } catch {}
+      }
+      if (selectPath && !found.includes(selectPath)) found.unshift(selectPath)
+      if (!found.length) found.push('/home/article.md')
+      pickerEl.innerHTML = ''
+      for (const p of found) {
+        const opt = document.createElement('option')
+        opt.value = p
+        opt.textContent = p.replace(/^\\/home\\//, '')
+        pickerEl.append(opt)
+      }
+      if (selectPath) pickerEl.value = selectPath
+      return found
+    }
+
+    async function loadFile(path) {
+      if (!path) return
+      currentPath = path
+      await refreshPicker(path)
+      try {
+        srcEl.value = await H84.fs.read(path)
+        editing = false
+        srcEl.hidden = true
+        viewEl.hidden = false
+        modeBtn.textContent = 'Edit'
+        syncView()
+        H84.ui.setTitle('Reader — ' + path.split('/').pop())
+        statusEl.textContent = path
+      } catch {
+        srcEl.value = DEFAULT_MD
+        syncView()
+        statusEl.textContent = 'New: ' + path
+      }
+    }
+
+    pickerEl.onchange = () => loadFile(pickerEl.value)
+    document.getElementById('refresh-btn').onclick = () => refreshPicker(currentPath)
+
     modeBtn.onclick = () => {
       editing = !editing
       srcEl.hidden = !editing
@@ -111,21 +173,11 @@ const READER_HTML = `<!doctype html>
       if (!editing) syncView()
     }
 
-    document.getElementById('load-btn').onclick = async () => {
-      try {
-        srcEl.value = await H84.fs.read(pathEl.value.trim())
-        syncView()
-        statusEl.textContent = 'Loaded ' + pathEl.value.trim()
-      } catch (e) {
-        statusEl.textContent = 'Not found: ' + pathEl.value.trim()
-      }
-    }
-
     document.getElementById('save-btn').onclick = async () => {
       try {
-        await H84.fs.write(pathEl.value.trim(), srcEl.value)
-        statusEl.textContent = 'Saved!'
-        H84.ui.notify('Saved ' + pathEl.value.trim())
+        await H84.fs.write(currentPath, srcEl.value)
+        statusEl.textContent = 'Saved ' + currentPath
+        H84.ui.notify('Saved ' + currentPath)
       } catch (e) {
         statusEl.textContent = 'ERR: ' + e.message
       }
@@ -152,8 +204,16 @@ const READER_HTML = `<!doctype html>
     document.getElementById('sm-btn').onclick = () => { fontSize = Math.max(10, fontSize - 1); syncView() }
     document.getElementById('lg-btn').onclick = () => { fontSize = Math.min(18, fontSize + 1); syncView() }
 
-    srcEl.value = DEFAULT_MD
-    syncView()
+    H84.app.onOpenFile(path => loadFile(path))
+    H84.app.info().then(async info => {
+      if (info && info.launchFile) {
+        await loadFile(info.launchFile)
+      } else {
+        const files = await refreshPicker()
+        if (files.length && files[0] !== '/home/article.md') await loadFile(files[0])
+        else { srcEl.value = DEFAULT_MD; syncView() }
+      }
+    })
   </script>
 </body>
 </html>`
@@ -351,9 +411,11 @@ export const OFFICIAL_SOFTDISK_CATALOG = [
   {
     id: 'reader-1bit',
     name: '1-bit Reader',
-    version: '1.0.0',
-    description: 'Distraction-free 1-bit Markdown reader with OPFS storage & AI Digest.',
+    icon: 'doc',
+    version: '1.1.0',
+    description: 'Distraction-free 1-bit Markdown reader with OPFS file picker, .md association & AI Digest.',
     permissions: ['fs:home', 'ai', 'ui'],
+    fileTypes: ['.md', '.markdown', '.txt'],
     width: 380,
     height: 330,
     html: READER_HTML,

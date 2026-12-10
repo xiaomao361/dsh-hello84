@@ -401,6 +401,13 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       }
       return
     }
+    if (desktopApi?.openFileWithSystem && !entry.name.endsWith('.wasm')) {
+      const handlers = await kernel.apps.findAppsForFile(abs).catch(() => [])
+      if (handlers.length > 0) {
+        await desktopApi.openFileWithSystem(abs)
+        return
+      }
+    }
     await openTextEditor(abs)
   }
 
@@ -656,7 +663,7 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
       })
 
       // Context menu on item (supports batch delete when multiple selected)
-      item.addEventListener('contextmenu', e => {
+      item.addEventListener('contextmenu', async e => {
         e.preventDefault()
         e.stopPropagation()
         if (!selectedPaths.has(abs)) {
@@ -676,6 +683,21 @@ export function renderFinderApp(doc, { win, kernel, desktopApi, initialPath, edi
         const items = [
           { label: en ? 'Open' : '打开', run: () => openEntry(entry, abs) },
         ]
+        if (entry.kind === 'file' && !entry.name.endsWith('.wasm')) {
+          const handlers = await kernel.apps.findAppsForFile(abs).catch(() => [])
+          for (const h of handlers) {
+            items.push({
+              label: en ? `Open with ${h.name}` : `用 ${h.name} 打开`,
+              run: () => desktopApi?.openApp?.(h.id, { launchFile: abs }),
+            })
+          }
+          if (handlers.length > 0) {
+            items.push({
+              label: en ? 'Edit in Finder' : '用 Finder 编辑器打开',
+              run: () => openTextEditor(abs),
+            })
+          }
+        }
         if (cwd !== '/apps') {
           items.push({ label: en ? 'Rename' : '重命名', run: () => { renamingPath = abs; render() } })
         }
