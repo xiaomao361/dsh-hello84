@@ -204,6 +204,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
   z-index: 2;
 }
 .h84-mini-badge[hidden] { display: none; }
+.h84-mini-observer {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 3;
+}
+.h84-mini-wrap[data-docked="left"] .h84-mini-observer { left: auto; right: 5px; }
+[data-observer-open][hidden], [data-bact][hidden] { display: none; }
 
 .h84-mini-clock {
   font-size: 13px;
@@ -628,18 +636,21 @@ button, input, textarea, select { font: inherit; color: inherit; }
   background-position: 0 0, 0 2px, 2px -2px, -2px 0;
   overflow: hidden;
 }
+.h84-desktop.is-drop-active {
+  outline: 2px dashed var(--h84-fg);
+  outline-offset: -4px;
+}
 
 .h84-icons-col {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  display: grid;
-  grid-template-columns: repeat(2, 66px);
-  gap: 5px 4px;
+  inset: 0;
   z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .h84-desk-icon {
+  position: absolute;
   width: 66px;
   padding: 2px 1px;
   border: 1px solid transparent;
@@ -649,6 +660,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
   align-items: center;
   gap: 3px;
   cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+.h84-desk-icon.is-dragging {
+  z-index: 20;
+  opacity: 0.85;
+  cursor: grabbing;
 }
 .h84-desk-icon:hover .h84-desk-glyph {
   transform: translateY(-1px);
@@ -1026,6 +1045,42 @@ button, input, textarea, select { font: inherit; color: inherit; }
   justify-content: space-between;
   gap: 6px;
   margin-bottom: 4px;
+}
+.h84-observer-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+}
+.h84-observer-mode[hidden], .h84-observer-detail[hidden] { display: none; }
+.h84-observer-detail {
+  border: 1px solid var(--h84-fg);
+  padding: 5px 6px;
+  font-size: 11px;
+  background: var(--h84-surface);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.h84-observer-detail blockquote {
+  margin: 4px 0 0;
+  padding-left: 6px;
+  border-left: 2px solid var(--h84-fg);
+  white-space: pre-wrap;
+}
+.h84-sidecar-more { position: relative; }
+.h84-sidecar-more summary { cursor: pointer; }
+.h84-sidecar-extra {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: calc(100% + 2px);
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  background: var(--h84-surface);
+  border: 1px solid var(--h84-fg);
 }
 .h84-model-badge {
   font-size: 9.5px;
