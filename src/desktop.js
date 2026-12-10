@@ -2,21 +2,16 @@ import packageInfo from '../package.json' with { type: 'json' }
 import { getPrefs } from './prefs.js'
 import { sound, ambient } from './sound.js'
 import { getLang, normalizeLang, setLang, t } from './i18n.js'
-import { pixelIcon, helloBootSvg } from './icons.js'
+import { pixelIcon, hasPixelIcon, helloBootSvg } from './icons.js'
 import { createNotePadStore, renderNotePad } from './apps/notepad.js'
-import { renderFloppyDisk } from './apps/floppy.js'
 import { createAlarmStore, renderAlarmClock } from './apps/alarm.js'
 import { renderMiniDsh } from './apps/mini-dsh.js'
-import { renderMacPaint } from './apps/macpaint.js'
-import { renderMinesweeper } from './apps/minesweeper.js'
 import { createInnerLifeEngine } from './innerlife.js'
 import { createSidecarObserver } from './sidecar-observer.js'
 import { renderInnerLifeApp } from './apps/innerlife-app.js'
 import { renderTerminal } from './apps/terminal.js'
 import { renderSettingsApp } from './apps/settings-app.js'
 import { createScrapbookStore, renderScrapbookApp } from './apps/scrapbook.js'
-import { renderCalculatorApp } from './apps/calculator.js'
-import { renderDevKitApp } from './apps/devkit.js'
 import { createHello84Kernel } from './kernel/index.js'
 import { renderH84SandboxApp } from './kernel/runtime.js'
 import { renderSoftDiskStore } from './apps/softdisk-store.js'
@@ -44,17 +39,12 @@ const APPS = [
   { id: 'mini-dsh', title: 'Mini DSH', icon: 'miniDsh', width: 396, height: 308 },
   { id: 'innerlife', title: 'InnerLife', icon: 'innerlife', width: 368, height: 282 },
   { id: 'terminal', title: 'Terminal', icon: 'terminal', width: 376, height: 266 },
-  { id: 'devkit', title: 'DevKit', icon: 'devkit', width: 376, height: 286 },
+  { id: 'finder', title: 'Finder', icon: 'finder', width: 396, height: 300 },
+  { id: 'store', title: 'SoftDisk', icon: 'store', width: 392, height: 324 },
   { id: 'settings', title: 'Control Panel', icon: 'gear', width: 356, height: 292 },
   { id: 'notepad', title: 'Note Pad', icon: 'notepad', width: 312, height: 242 },
   { id: 'scrapbook', title: 'Scrapbook', icon: 'scrapbook', width: 356, height: 282 },
-  { id: 'floppy', title: 'Floppy', icon: 'floppy', width: 360, height: 270 },
   { id: 'alarm', title: 'Alarm', icon: 'alarm', width: 302, height: 244 },
-  { id: 'macpaint', title: 'MacPaint', icon: 'macpaint', width: 356, height: 260 },
-  { id: 'minesweeper', title: 'Mines', icon: 'minesweeper', width: 252, height: 276 },
-  { id: 'calculator', title: 'Calc', icon: 'calculator', width: 236, height: 292 },
-  { id: 'finder', title: 'Finder', icon: 'finder', width: 396, height: 300 },
-  { id: 'store', title: 'SoftDisk', icon: 'store', width: 392, height: 324 },
 ]
 
 export function mountHello84(win, bridge, cssText, options = {}) {
@@ -782,17 +772,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (appId === 'mini-dsh') instance = renderMiniDsh(doc, ctxArgs)
     else if (appId === 'innerlife') instance = renderInnerLifeApp(doc, ctxArgs)
     else if (appId === 'terminal') instance = renderTerminal(doc, ctxArgs)
-    else if (appId === 'devkit') instance = renderDevKitApp(doc, ctxArgs)
-    else if (appId === 'notepad') instance = renderNotePad(doc, ctxArgs)
-    else if (appId === 'scrapbook') instance = renderScrapbookApp(doc, ctxArgs)
-    else if (appId === 'floppy') instance = renderFloppyDisk(doc, ctxArgs)
-    else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
-    else if (appId === 'macpaint') instance = renderMacPaint(doc, ctxArgs)
-    else if (appId === 'minesweeper') instance = renderMinesweeper(doc, ctxArgs)
-    else if (appId === 'calculator') instance = renderCalculatorApp(doc, ctxArgs)
-    else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
     else if (appId === 'finder') instance = renderFinderApp(doc, ctxArgs)
     else if (appId === 'store') instance = renderSoftDiskStore(doc, ctxArgs)
+    else if (appId === 'settings') instance = renderSettingsApp(doc, ctxArgs)
+    else if (appId === 'notepad') instance = renderNotePad(doc, ctxArgs)
+    else if (appId === 'scrapbook') instance = renderScrapbookApp(doc, ctxArgs)
+    else if (appId === 'alarm') instance = renderAlarmClock(doc, ctxArgs)
 
     createWindowShell({ appId, title: def.title, width: def.width, height: def.height, instance })
   }
@@ -832,11 +817,11 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     const rows = Math.max(4, Math.floor((bounds.h - ICON_PAD_TOP - 4) / ICON_ROW_STEP))
     let colFromRight
     let row
-    if (index < 12) {
+    if (index < APPS.length) {
       colFromRight = index % 2 === 0 ? 1 : 0
       row = Math.floor(index / 2)
     } else {
-      const extra = index - 12
+      const extra = index - APPS.length
       colFromRight = 2 + Math.floor(extra / rows)
       row = extra % rows
     }
@@ -1019,7 +1004,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       btn.title = app.description || `${app.name} (.h84)`
       const glyph = doc.createElement('span')
       glyph.className = 'h84-desk-glyph'
-      glyph.append(pixelIcon(doc, 'floppy', 32))
+      glyph.append(pixelIcon(doc, hasPixelIcon(app.icon) ? app.icon : 'floppy', 32))
       const label = doc.createElement('span')
       label.className = 'h84-desk-label'
       label.textContent = app.name

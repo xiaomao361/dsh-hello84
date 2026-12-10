@@ -10,10 +10,13 @@ function flushAsync() {
   return new Promise(r => setTimeout(r, 30))
 }
 
-test('OFFICIAL_SOFTDISK_CATALOG contains 1-bit Reader and valid .h84 apps', () => {
-  assert.ok(OFFICIAL_SOFTDISK_CATALOG.length >= 4)
+test('OFFICIAL_SOFTDISK_CATALOG contains 1-bit Reader and 5 migrated classic .h84 apps', () => {
+  assert.ok(OFFICIAL_SOFTDISK_CATALOG.length >= 9)
+  const ids = new Set(OFFICIAL_SOFTDISK_CATALOG.map(a => a.id))
+  for (const required of ['reader-1bit', 'pomodoro', 'chat-distiller', 'wasm-lab', 'devkit-84', 'calc-84', 'macpaint-84', 'mines-84', 'floppy-84']) {
+    assert.ok(ids.has(required), `Missing official .h84 app: ${required}`)
+  }
   const reader = OFFICIAL_SOFTDISK_CATALOG.find(a => a.id === 'reader-1bit')
-  assert.ok(reader)
   assert.match(reader.html, /H84\.fs\.read/)
   assert.match(reader.html, /H84\.ai\.complete/)
 })

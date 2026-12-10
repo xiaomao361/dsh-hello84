@@ -940,6 +940,10 @@ function compileGrid32(name) {
   return markup
 }
 
+export function hasPixelIcon(name) {
+  return Object.prototype.hasOwnProperty.call(PIXEL_GRIDS_32, name)
+}
+
 export function pixelIcon(doc, name, size = 32) {
   const svg = doc.createElementNS(SVG_NS, 'svg')
   const isSmall16 = Object.prototype.hasOwnProperty.call(ICONS_16, name)

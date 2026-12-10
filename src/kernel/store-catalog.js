@@ -1,4 +1,5 @@
 // Hello '84 OS — SoftDisk Store Official Catalog & Remote Registry Loader
+import { CLASSIC_MIGRATED_APPS } from './store-classic-apps.js'
 
 const READER_HTML = `<!doctype html>
 <html>
@@ -380,6 +381,7 @@ export const OFFICIAL_SOFTDISK_CATALOG = [
   {
     id: 'wasm-lab',
     name: 'WASM Lab',
+    icon: 'gear',
     version: '1.0.0',
     description: 'Interactive workbench to execute /bin/*.wasm binaries in Web Worker.',
     permissions: ['proc', 'ui'],
@@ -387,6 +389,7 @@ export const OFFICIAL_SOFTDISK_CATALOG = [
     height: 300,
     html: WASM_LAB_HTML,
   },
+  ...CLASSIC_MIGRATED_APPS,
 ]
 
 export async function fetchRemoteRegistry(url, fetchImpl = globalThis.fetch) {

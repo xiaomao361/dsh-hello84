@@ -20,7 +20,7 @@ const HISTORY_KEY = 'terminal.history.v1'
 const ALIAS_KEY = 'terminal.aliases.v1'
 const MAX_TERM_HISTORY = 80
 const HOME_DIR = '/home/mac'
-const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'devkit', 'settings', 'notepad', 'scrapbook', 'floppy', 'alarm', 'macpaint', 'minesweeper', 'calculator', 'finder', 'store']
+const APP_NAMES = ['mini-dsh', 'innerlife', 'terminal', 'finder', 'store', 'settings', 'notepad', 'scrapbook', 'alarm']
 
 export const COMMANDS = [
   'help', 'clear', 'pwd', 'cd', 'ls', 'cat', 'mkdir', 'touch', 'rm', 'mv', 'cp', 'tree', 'find',
