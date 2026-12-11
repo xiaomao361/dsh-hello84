@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T07:21:49.014Z",
+  "updatedAt": "2026-12-11T07:25:47.056Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -234,7 +234,7 @@
       "schema": "h84/v1",
       "id": "app-studio",
       "name": "App Studio '84",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "中文零门槛 .h84 开发工坊：模板向导、一句话 AI 生成/发主 DSH、内置实时预览与一键 AI 修报错。",
       "width": 500,
       "height": 410,
@@ -246,7 +246,7 @@
         "ui"
       ],
       "fileTypes": [],
-      "sha256": "9f2ee16f493a58556fb64a36d136ff16acdacb2341ea60b97637a72af5fa262b",
+      "sha256": "e41646835614cc6ba65461b4e55dc1a9efbdc6524e8e6ef08972327162afa88c",
       "source": "drop",
       "url": "./apps/app-studio.h84.json"
     }
