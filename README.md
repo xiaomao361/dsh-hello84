@@ -32,7 +32,7 @@ dsh plugin --profile web add dsh-hello84
 
 重新启动相应的 DSH，点击角落的小 Mac，在它的 Apple 菜单中选择 **About Hello '84…**，可查看已加载的插件版本。
 
-## 0.6.0 使用指南
+## 0.6.1 使用指南
 
 Hello '84 OS 把桌面、Finder 和 Terminal 接到了同一块虚拟硬盘。展开角落的小 Mac，可以先从桌面文件、应用安装和 Mini DSH 开始。
 
@@ -48,9 +48,14 @@ echo "Hello '84" > /home/Desktop/hello.txt
 
 ### 从 SoftDisk 安装应用
 
-打开桌面的 **SoftDisk → 官方软盘**，选择应用并点击 **安装**，桌面就会出现应用图标。DevKit、Calc、MacPaint、Mines 和 Floppy 从 `0.6.0` 起在这里安装。Floppy 将脱敏后的会话片段保存为 `/home/chat-export.md`。
+打开桌面的 **SoftDisk → 官方软盘**，选择应用并点击 **安装**，桌面就会出现应用图标。点击 **检查官方源更新** 可从官方软件源（`https://h84.zhou-wei.com/registry.json`）按版本合并同步最新软盘，不会覆盖本地内置的新应用。
 
-官方软盘还提供 1-bit Reader、Pomodoro、Chat Distiller 和 WASM Lab。可以在 SoftDisk 检查官方源更新，也可以把 `.h84.json` 应用包拖入桌面安装。
+当前官方源提供 **13 款**免构建 `.h84` 软盘：
+- **网络与阅读**：**MacWeb '84**（无状态 1-bit 复古浏览器，支持站内搜索表单、RSS/Atom、JSON、本地 OPFS、一键存 `.md` 与 AI 摘要）、**1-bit Reader**（`.md`/`.txt` 阅读器）。
+- **复古经典与开发**：**Colossal Cave**（1977 350 分英文原版《巨洞冒险》）、**巨洞冒险 '77**（完整离线汉化版，支持中英双语指令与 OPFS 存档）、**App Studio '84**（1-bit `.h84` 可视化开发工坊）、**WASM Lab**、**DevKit**。
+- **效率与怀旧**：**Pomodoro**、**Chat Distiller**、**Calc**、**MacPaint**、**Mines**、**Floppy**（脱敏导出 `/home/chat-export.md`）。
+
+也可以把任意 `.h84.json` 软盘拖入桌面，或双击桌面/Finder 里的 `.h84.json` 直接安装并启动。
 
 ### 使用内置应用
 
@@ -70,7 +75,14 @@ InnerLife 的「允许后台调用模型」默认关闭，后台观察使用本�
 
 ### 开发 `.h84` 应用与运行 WASI
 
-`.h84` 应用用 HTML 和 manifest 打包，无需构建。应用在沙盒 iframe 中运行，可通过权限受控的 `window.H84` SDK 使用文件、宿主和模型能力。Mini DSH 可以生成、安装和重新加载应用。桌面的 `H84-DEV-GUIDE.md` 介绍了开发流程，也可从 Apple 菜单打开 **开发者指南 (.h84 SDK)…**。[.h84 应用规范](./docs/H84_APP_SPEC.md)
+`.h84` 应用用 HTML 和 manifest 打包，无需构建。应用在沙盒 iframe 中运行，可通过权限受控的 `window.H84` SDK 使用文件（`fs`）、只读联网（`net`，经 DSH 服务端带 SSRF 校验的 `/hello84/web-proxy`）、宿主（`host`）、WASI（`proc`）和模型（`ai`）能力。
+
+现在有 **3 种零门槛方式**开发自己的 `.h84` 应用：
+1. **用主 DSH 大模型一键生成（推荐）**：打开 **SoftDisk → 远程源 / 导入**，输入一句点子 → 点 **「填入主 DSH 框」**（自动附带完整防踩坑 `.h84` 开发规范）→ 主大模型回复后，点 **「从主回复提取安装」** 秒装秒开。
+2. **用 Mini DSH 旁路副脑**：直接让副脑生成、读取 `/home` 文档并热更应用，安装后聊天流内会直接给出 **打开** 按钮。
+3. **用 App Studio '84**：从 SoftDisk 安装开发工坊，内置 4 套模板、JS 语法检查、AI 局部改代码与一键存软盘到桌面。
+
+桌面的 `H84-DEV-GUIDE.md` 介绍了开发流程，也可从 Apple 菜单打开 **开发者指南 (.h84 SDK)…**。[.h84 应用规范](./docs/H84_APP_SPEC.md)
 
 虚拟硬盘优先使用浏览器的 OPFS。WASI 程序存放在 `/bin`，在 Web Worker 中运行，可接入 Terminal 管道。用下面的命令安装并运行内置示例。
 
@@ -113,7 +125,7 @@ echo "hello 1984" | upper
 - 在 **Control Panel → 模型与协议** 或 **Mini DSH → 旁路副脑 → ⚙ API** 填写 Base URL、模型名和 API Key。初始配置为 `https://api.deepseek.com/v1` 和 `deepseek-flash`。内置 DeepSeek、OpenAI、Anthropic、Gemini（OpenAI 兼容接口）、OpenRouter 和自定义预设，可按服务商账户实际可用的模型修改。
 - 两种协议分别使用 `/chat/completions` 和 `/messages`。副脑支持流式回复。由副脑设闹钟、写便签和填入主输入框需要所选模型支持工具调用。控制面板的「测试连通」会向所填接口发出一次简短的模型请求。
 - API 配置（含密钥）保存在当前客户端的本地存储。使用模型时，服务商会收到请求内容。启用附带会话上下文，或副脑调用 `read_host_chat` 时，最近的主会话片段也会随模型请求发送。两种方式都会遮盖常见用户目录及部分凭据格式。InnerLife 调用模型时会发送观察片段和近期思绪，手动触发与后台开关独立。未配置密钥时仍可使用本地观察、便签、闹钟与宿主遥控。
-- `Proxy` 留空时先直连接口。网络或 CORS 导致直连失败时，插件会尝试宿主的 `/hello84/proxy`，该路由需要 DSH 服务端支持。若使用自定义代理，请填写受信任的地址，因为代理会接收请求内容和 API Key。
+- `Proxy` 留空时先直连接口。网络或 CORS 导致直连失败时，插件会通过 DSH Cordis `webServer` 挂载的 `/hello84/proxy` 转发（同时挂载只读 `/hello84/web-proxy` 供 `H84.net.fetch` 与 MacWeb '84 使用，均带内网/回环 SSRF 拦截）。若使用自定义代理，请填写受信任的地址，因为代理会接收请求内容和 API Key。
 
 ---
 
@@ -123,7 +135,9 @@ echo "hello 1984" | upper
 npm install
 npm run build      # 生成单文件 lib/client.js（内联 CSS，零外链）
 npm run preview    # 生成离线交互预览 dist/preview.html
-npm test           # 运行构建与全部单元测试（node --test + jsdom）
+npm run registry   # 合并内置软盘 + registry/drops/ 重新生成官方软件源
+npm run registry:add -- <app.h84.json> [--bump patch] [--deploy]  # 校验并上架/热更云端软盘
+npm test           # 运行构建与全部 57 项单元测试（node --test + jsdom）
 ```
 
 ## 许可证
