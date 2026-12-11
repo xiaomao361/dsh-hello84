@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T03:58:30.810Z",
+  "updatedAt": "2026-12-11T07:21:49.014Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -234,18 +234,19 @@
       "schema": "h84/v1",
       "id": "app-studio",
       "name": "App Studio '84",
-      "version": "1.0.0",
-      "description": "1-bit .h84 app workbench with 4 starter templates, JS syntax check, AI edit & one-click Desktop floppy export.",
-      "width": 480,
-      "height": 390,
+      "version": "1.1.0",
+      "description": "中文零门槛 .h84 开发工坊：模板向导、一句话 AI 生成/发主 DSH、内置实时预览与一键 AI 修报错。",
+      "width": 500,
+      "height": 410,
       "icon": "devkit",
       "permissions": [
         "fs:home",
         "ai",
+        "host:write",
         "ui"
       ],
       "fileTypes": [],
-      "sha256": "72ded46bfb52a7b6180cc3400c521c75990e59efb2eed009477fbf384b58449c",
+      "sha256": "9f2ee16f493a58556fb64a36d136ff16acdacb2341ea60b97637a72af5fa262b",
       "source": "drop",
       "url": "./apps/app-studio.h84.json"
     }
