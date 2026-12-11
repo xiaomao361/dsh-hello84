@@ -505,7 +505,7 @@ export async function fetchRemoteRegistry(url, fetchImpl = globalThis.fetch, { t
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
   let resp
   try {
-    resp = await fetchImpl(cleanUrl, ctrl ? { signal: ctrl.signal } : undefined)
+    resp = await fetchImpl(cleanUrl, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' })
   } finally {
     if (timer) clearTimeout(timer)
   }

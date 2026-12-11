@@ -145,8 +145,8 @@ export async function buildRegistryFiles({
       ...item.manifest,
       sha256,
       source: item.source === 'built-in' ? 'official' : 'drop',
-      // Relative URL so the exact same registry/ tree works on any mirror (self-hosted CN domain, jsDelivr, GitHub Raw)
-      url: `./apps/${fileName}`,
+      // Relative URL with version query so Electron/browser HTTP caches never serve stale .h84.json on hot-update
+      url: `./apps/${fileName}?v=${encodeURIComponent(item.manifest.version)}`,
     })
   }
 

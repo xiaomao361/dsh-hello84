@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T07:25:47.056Z",
+  "updatedAt": "2026-12-11T07:27:33.368Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -25,7 +25,7 @@
       ],
       "sha256": "0d43b14502d3354fdfe13699d1be9be93b375ce3b79872928277a967c4fe4c61",
       "source": "official",
-      "url": "./apps/macweb-84.h84.json"
+      "url": "./apps/macweb-84.h84.json?v=1.0.3"
     },
     {
       "schema": "h84/v1",
@@ -48,7 +48,7 @@
       ],
       "sha256": "953729cf2d7414612b91d7cdcebee79feb190f75230b58a8c8adfa11770a76a5",
       "source": "official",
-      "url": "./apps/reader-1bit.h84.json"
+      "url": "./apps/reader-1bit.h84.json?v=1.1.0"
     },
     {
       "schema": "h84/v1",
@@ -65,7 +65,7 @@
       "fileTypes": [],
       "sha256": "abc7a063a3a04024286e5c85ef0828494e0e83c0191ede86b07a879dcd650f9d",
       "source": "official",
-      "url": "./apps/pomodoro.h84.json"
+      "url": "./apps/pomodoro.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -86,7 +86,7 @@
       "fileTypes": [],
       "sha256": "c29f6192861804ff86d3479965a71ab206b9528f55195e819f65cb1677e90862",
       "source": "official",
-      "url": "./apps/chat-distiller.h84.json"
+      "url": "./apps/chat-distiller.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -104,7 +104,7 @@
       "fileTypes": [],
       "sha256": "a5d8d62aeabbb8069849440676fe5e557191e51a47586b1851b2bc0fc799c475",
       "source": "official",
-      "url": "./apps/wasm-lab.h84.json"
+      "url": "./apps/wasm-lab.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -121,7 +121,7 @@
       "fileTypes": [],
       "sha256": "8432ba994ee22ba2348118366332d706a292c1337a14e1d0ee46b9dbbeed3782",
       "source": "official",
-      "url": "./apps/devkit-84.h84.json"
+      "url": "./apps/devkit-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -138,7 +138,7 @@
       "fileTypes": [],
       "sha256": "8edf9d8724d565efd951a2e3a4caba5c535ffd622cebbb337e4f24306890facc",
       "source": "official",
-      "url": "./apps/calc-84.h84.json"
+      "url": "./apps/calc-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -156,7 +156,7 @@
       "fileTypes": [],
       "sha256": "de75096f2d228f51b4e3a9b639fcb71b0f51b6dd17f544f12eda03b13d462773",
       "source": "official",
-      "url": "./apps/macpaint-84.h84.json"
+      "url": "./apps/macpaint-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -173,7 +173,7 @@
       "fileTypes": [],
       "sha256": "0c88753f6cd54404e5c64e2a1daa96e0854859a561ef2c3a11a3552ca0a6a1b3",
       "source": "official",
-      "url": "./apps/mines-84.h84.json"
+      "url": "./apps/mines-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -192,7 +192,7 @@
       "fileTypes": [],
       "sha256": "08395317eae4b9ff41507f1657adca9f84801adb75f7dc2341af1f69d5949744",
       "source": "official",
-      "url": "./apps/floppy-84.h84.json"
+      "url": "./apps/floppy-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -210,7 +210,7 @@
       "fileTypes": [],
       "sha256": "3defba51427621e091d7a4c81c5f0444ce5f873ba540fcba5308ef165b3ddf22",
       "source": "drop",
-      "url": "./apps/advent-350-zh.h84.json"
+      "url": "./apps/advent-350-zh.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -228,7 +228,7 @@
       "fileTypes": [],
       "sha256": "e3142a7bc4e7dae96579002579e9510a3bbd04d6b2f9ea0f6ce2bb36285a4fd4",
       "source": "drop",
-      "url": "./apps/advent-350.h84.json"
+      "url": "./apps/advent-350.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
@@ -248,7 +248,7 @@
       "fileTypes": [],
       "sha256": "e41646835614cc6ba65461b4e55dc1a9efbdc6524e8e6ef08972327162afa88c",
       "source": "drop",
-      "url": "./apps/app-studio.h84.json"
+      "url": "./apps/app-studio.h84.json?v=1.1.1"
     }
   ]
 }

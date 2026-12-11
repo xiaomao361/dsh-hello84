@@ -172,7 +172,7 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
     if (!html && item.url) {
       statusBar.textContent = en ? `Downloading ${item.name}...` : `正在下载 ${item.name}...`
       const fetcher = fetchImpl || win?.fetch?.bind(win) || globalThis.fetch
-      const resp = await fetcher(item.url)
+      const resp = await fetcher(item.url, { cache: 'no-store' })
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const text = await resp.text()
       if (item.url.endsWith('.json') || text.trim().startsWith('{')) {
