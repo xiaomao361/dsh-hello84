@@ -66,6 +66,7 @@ input, textarea, select {
   background: var(--bg);
   color: var(--fg);
   font: inherit;
+  -webkit-font-smoothing: antialiased;
   padding: 4px 6px;
 }
 input[type="checkbox"], input[type="radio"] { width: auto; }

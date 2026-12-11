@@ -8,7 +8,7 @@ export const MACWEB_HTML = `<!doctype html>
   body { display: flex; flex-direction: column; gap: 5px; padding: 6px; }
   .mw-bar { display: flex; gap: 3px; align-items: center; }
   .mw-bar button { padding: 2px 6px; min-width: 24px; }
-  .mw-url { flex: 1; min-width: 80px; font-family: inherit; }
+  .mw-url { flex: 1; min-width: 80px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; -webkit-font-smoothing: antialiased; }
   .mw-view {
     flex: 1;
     min-height: 0;
@@ -35,7 +35,7 @@ export const MACWEB_HTML = `<!doctype html>
   .mw-bm-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; border: 1px solid var(--border); padding: 4px 6px; background: var(--surface); }
   .mw-links-box { margin-top: 10px; padding-top: 6px; border-top: 1px dashed var(--border); }
   .mw-form { display: flex; gap: 4px; align-items: center; margin: 8px 0; padding: 6px; border: 1px solid var(--border); background: var(--surface); }
-  .mw-form input { flex: 1; min-width: 80px; }
+  .mw-form input { flex: 1; min-width: 80px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; -webkit-font-smoothing: antialiased; }
   .mw-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
   .mw-actions { display: flex; gap: 3px; align-items: center; }
   .mw-status { font-size: 10px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 80px; }
@@ -300,8 +300,8 @@ export const MACWEB_HTML = `<!doctype html>
       urlInput.value = 'mac://home'
       H84.ui.setTitle("MacWeb '84")
       let html = '<h1>MacWeb \\'84</h1>'
-      html += '<p class="mw-meta">1-bit Retro Browser · Powered by H84.net.fetch &amp; /hello84/web-proxy</p>'
-      html += '<p>Enter any URL, search keywords, RSS/Atom feed, JSON endpoint, or local <code>/home/...</code> path above.</p>'
+      html += '<p class="mw-meta">1-bit Stateless Reader (v1) · Public Web, RSS/Atom, JSON &amp; Local OPFS (no cookies / login sessions)</p>'
+      html += '<p>Enter any public URL, search keywords, RSS/Atom feed, JSON endpoint, or local <code>/home/...</code> path above.</p>'
       html += '<h2>Bookmarks</h2><div class="mw-bm-grid">'
       for (let i = 0; i < bookmarks.length; i++) {
         const b = bookmarks[i]
@@ -327,10 +327,11 @@ export const MACWEB_HTML = `<!doctype html>
       }
       urlInput.value = 'mac://about'
       viewEl.innerHTML = '<h1>About MacWeb \\'84</h1>'
-        + '<p>Official <code>.h84</code> retro browser for Hello \\'84 OS.</p>'
+        + '<p>Official <code>.h84</code> stateless 1-bit browser (v1) for Hello \\'84 OS.</p>'
         + '<ul>'
+        + '<li><strong>Scope</strong>: Stateless read-only GET browser — no cookies, login sessions, or site JS execution</li>'
         + '<li><strong>Network</strong>: <code>H84.net.fetch()</code> via SSRF-guarded <code>/hello84/web-proxy</code></li>'
-        + '<li><strong>Formats</strong>: HTML Reader, RSS/Atom Feeds, JSON, Plaintext, Local OPFS</li>'
+        + '<li><strong>Formats</strong>: HTML Reader, 1-bit Search Forms, RSS/Atom Feeds, JSON, Plaintext, Local OPFS</li>'
         + '<li><strong>OS Actions</strong>: Save .md to <code>/home/Desktop</code>, AI Digest, Send to DSH</li>'
         + '</ul>'
       statusEl.textContent = 'mac://about'
@@ -345,6 +346,9 @@ export const MACWEB_HTML = `<!doctype html>
       let html = '<div id="digest-slot"></div>'
       html += '<h1>' + esc(page.title) + '</h1>'
       html += '<div class="mw-meta">' + esc(page.url) + (viaLabel ? ' · ' + esc(viaLabel) : '') + '</div>'
+      if (page.httpStatus === 401 || page.httpStatus === 403) {
+        html += '<div class="mw-digest"><strong>Auth Required (HTTP ' + page.httpStatus + ')</strong><br>MacWeb \\'84 v1 is a stateless read-only browser (no cookies or login sessions).</div>'
+      }
 
       if (page.searchForm) {
         html += '<form class="mw-form" data-search-action="' + esc(page.searchForm.action) + '" data-search-name="' + esc(page.searchForm.name) + '">'
@@ -472,6 +476,7 @@ export const MACWEB_HTML = `<!doctype html>
         } else {
           page = extractReadableHtml(res.text, res.url)
         }
+        page.httpStatus = res.status
         renderArticle(page, 'HTTP ' + res.status + ' · ' + (res.via || 'net'))
         statusEl.textContent = 'HTTP ' + res.status + ' (' + (res.via || 'net') + ')' + (res.truncated ? ' [truncated]' : '')
       } catch (err) {
@@ -619,8 +624,8 @@ export const MACWEB_CATALOG_ENTRY = {
   id: 'macweb-84',
   name: "MacWeb '84",
   icon: 'browser',
-  version: '1.0.2',
-  description: '1-bit retro browser with /hello84/web-proxy, RSS/JSON/OPFS support, Save-as-MD & AI Digest.',
+  version: '1.0.3',
+  description: 'Stateless 1-bit retro browser (v1, no login/cookies) with RSS/JSON/OPFS, Save-as-MD & AI Digest.',
   permissions: ['net', 'fs:home', 'ai', 'host:write', 'ui'],
   fileTypes: ['.html', '.htm'],
   width: 460,

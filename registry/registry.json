@@ -1,14 +1,14 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T00:54:14.208Z",
+  "updatedAt": "2026-12-11T01:01:20.123Z",
   "apps": [
     {
       "schema": "h84/v1",
       "id": "macweb-84",
       "name": "MacWeb '84",
-      "version": "1.0.2",
-      "description": "1-bit retro browser with /hello84/web-proxy, RSS/JSON/OPFS support, Save-as-MD & AI Digest.",
+      "version": "1.0.3",
+      "description": "Stateless 1-bit retro browser (v1, no login/cookies) with RSS/JSON/OPFS, Save-as-MD & AI Digest.",
       "width": 460,
       "height": 360,
       "icon": "browser",
@@ -23,7 +23,7 @@
         ".html",
         ".htm"
       ],
-      "sha256": "5f30a34602d256b2eea6db573df2247417728ebe22550d754ba5ff4f7c3fab41",
+      "sha256": "0d43b14502d3354fdfe13699d1be9be93b375ce3b79872928277a967c4fe4c61",
       "source": "official",
       "url": "./apps/macweb-84.h84.json"
     },
