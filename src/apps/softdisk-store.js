@@ -12,7 +12,42 @@ import { getLang } from '../i18n.js'
 
 const REGISTRY_URL_KEY = 'softdisk.registryUrl.v1'
 
-export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, notify }) {
+export function extractH84PackageJson(rawText) {
+  const text = String(rawText || '').trim()
+  if (!text) return null
+  // 1. Try fenced code blocks first (prefer blocks containing h84-package/v1)
+  const fences = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim())
+  const prioritized = [
+    ...fences.filter(b => b.includes('h84-package/v1')),
+    ...fences.filter(b => !b.includes('h84-package/v1')),
+  ]
+  for (const candidate of prioritized) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (parsed && parsed.format === 'h84-package/v1' && parsed.manifest && parsed.html) {
+        return candidate
+      }
+    } catch {}
+  }
+  // 2. Fallback: find first { ... } span containing h84-package/v1
+  const marker = text.indexOf('h84-package/v1')
+  if (marker >= 0) {
+    const start = text.lastIndexOf('{', marker)
+    const end = text.lastIndexOf('}')
+    if (start >= 0 && end > start) {
+      const slice = text.slice(start, end + 1)
+      try {
+        const parsed = JSON.parse(slice)
+        if (parsed && parsed.format === 'h84-package/v1' && parsed.manifest && parsed.html) {
+          return slice
+        }
+      } catch {}
+    }
+  }
+  return null
+}
+
+export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetchImpl, notify }) {
   const prefs = getPrefs(win)
   const en = getLang(win) === 'en'
   let activeTab = 'catalog'
@@ -272,6 +307,121 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
     })
     urlRow.append(urlInput, fetchBtn)
     body.append(urlRow)
+
+    // Main DSH AI Builder Bridge + Paste JSON installer
+    const aiCard = doc.createElement('div')
+    aiCard.style.cssText = 'border:1px solid var(--h84-fg);padding:6px 8px;display:flex;flex-direction:column;gap:5px;'
+    const aiTitle = doc.createElement('strong')
+    aiTitle.textContent = en ? 'Build .h84 with Main DSH LLM' : '用主 DSH 大模型开发 .h84 应用'
+    const aiRow = doc.createElement('div')
+    aiRow.style.cssText = 'display:flex;gap:4px;'
+    const ideaInput = doc.createElement('input')
+    ideaInput.type = 'text'
+    ideaInput.style.cssText = 'flex:1;border:1px solid var(--h84-fg);background:var(--h84-bg);color:var(--h84-fg);padding:3px 5px;font:inherit;'
+    ideaInput.placeholder = en ? 'Describe your app idea (e.g. 1-bit snake game)...' : '描述想做的应用（如：1-bit 贪吃蛇 / 习惯打卡）...'
+    const fillMainBtn = doc.createElement('button')
+    fillMainBtn.type = 'button'
+    fillMainBtn.className = 'h84-btn'
+    fillMainBtn.dataset.storeBuildPrompt = ''
+    fillMainBtn.textContent = en ? 'Send Prompt to DSH' : '填入主 DSH 框'
+    fillMainBtn.addEventListener('click', () => {
+      const idea = ideaInput.value.trim() || (en ? 'a useful retro 1-bit tool' : '一个好用的 1-bit 复古小工具')
+      const prompt = en
+        ? [
+            `Build a complete, self-contained Hello '84 OS (.h84) app package for: ${idea}`,
+            '',
+            'Output ONLY a single valid JSON fenced block (```json ... ```) using format "h84-package/v1":',
+            '{"format":"h84-package/v1","manifest":{"id":"kebab-id","name":"Short Name","version":"1.0.0","icon":"floppy","description":"...","permissions":["fs:home","ui"],"width":380,"height":320},"html":"<!doctype html>..."}',
+            '',
+            'STRICT SANDBOX & SDK RULES (follow every item to avoid runtime errors):',
+            '1. NO localStorage / sessionStorage / cookies (sandboxed srcdoc iframe has opaque origin and throws SecurityError). Persist ALL state via await H84.fs.write("/home/data/<id>/state.json", ...) and H84.fs.read(...).',
+            '2. NO external CDN scripts/CSS/fonts. System 6 1-bit CSS (hello84-kit.css) and window.H84 SDK are auto-injected.',
+            '3. Theme-safe 1-bit styling: use CSS vars --bg, --fg, --surface, --border, --muted, --accent-bg, --accent-fg; layout classes .h84-stack, .h84-row, .h84-between, .h84-card. For <canvas>, read getComputedStyle(document.body).color / backgroundColor.',
+            '4. Manifest limits: id matches /^[a-z0-9][a-z0-9-]{1,31}$/ (not built-in ROM ids); width 220-540, height 180-460; icon one of floppy/browser/devkit/calculator/macpaint/minesweeper/folder/doc/gear/alarm/notepad/scrapbook/terminal.',
+            '5. Available window.H84 SDK (all return Promises): H84.fs.{read,write,list,rm} (/home/data/<id>/ always allowed; /home/... needs "fs:home"), H84.net.fetch(url) (needs "net"), H84.ai.complete(prompt,{maxTokens}) (needs "ai"), H84.host.{getChat,fillDraft} ("host:read"/"host:write"), H84.proc.{listBins,exec} ("proc"), H84.ui.{notify,beep,setTitle}, H84.app.{info,onOpenFile}.',
+            '6. Make sure the JSON is 100% valid (properly escape quotes/newlines inside "html") and every inline <script> has zero syntax errors.',
+          ].join('\n')
+        : [
+            `请帮我开发一个完整可运行的 Hello '84 OS 原生 .h84 应用软盘包，需求：${idea}`,
+            '',
+            '请只输出一个可直接导入的合法 JSON 代码块（```json ... ```），格式必须严格为 "h84-package/v1"：',
+            '{"format":"h84-package/v1","manifest":{"id":"小写连字符id","name":"简短名称","version":"1.0.0","icon":"floppy","description":"简介","permissions":["fs:home","ui"],"width":380,"height":320},"html":"<!doctype html>..."}',
+            '',
+            '【.h84 沙盒与 SDK 铁律（请逐条遵守，避免运行报错）】',
+            '1. 严禁使用 localStorage / sessionStorage / document.cookie（srcdoc 沙盒会直接抛 SecurityError）！存档/高分/配置请一律用异步 await H84.fs.write("/home/data/<你的id>/state.json", JSON.stringify(...)) 和 H84.fs.read(...)。',
+            '2. 严禁引入外部 CDN 脚本或样式。系统会自动注入 1-bit 复古样式 hello84-kit.css 和 window.H84 SDK。',
+            '3. 适配 Classic / CRT Green / CRT Amber 主题：请使用 CSS 变量 var(--bg)、var(--fg)、var(--surface)、var(--border) 及工具类 .h84-stack / .h84-row / .h84-between / .h84-card；如用 Canvas，请用 getComputedStyle(document.body).color 作为前景色。',
+            '4. manifest 规范：id 为 2-32 位小写字母/数字/连字符；width 220-540，height 180-460；icon 可选 floppy/browser/devkit/calculator/macpaint/minesweeper/folder/doc/gear/alarm/notepad/scrapbook/terminal。',
+            '5. 可用 window.H84 SDK（全部返回 Promise）：H84.fs.{read,write,list,rm}、H84.net.fetch(url)（需 "net" 权限）、H84.ai.complete(prompt,{maxTokens})（需 "ai"）、H84.host.{getChat,fillDraft}、H84.ui.{notify,beep,setTitle}、H84.app.{info,onOpenFile}。',
+            '6. 确保 JSON 转义完全合法、内联 <script> 零语法错误。生成后我会直接在 SoftDisk 点「从主回复提取安装」一键运行。',
+          ].join('\n')
+      const ok = bridge?.fillHostDraft?.(prompt, true)
+      statusBar.textContent = ok
+        ? (en ? 'Full .h84 spec prompt filled into Main DSH! Send it, then click "Install from Main Reply".' : '已把完整 .h84 开发规范填入主 DSH 框！发送等生成完，直接点下方「从主回复提取安装」即可秒玩。')
+        : (en ? 'Host DSH input unavailable; try Mini DSH or App Studio.' : '未检测到主 DSH 输入框，可在 Mini DSH 或 App Studio 中开发。')
+      notify?.(statusBar.textContent)
+    })
+    aiRow.append(ideaInput, fillMainBtn)
+
+    const pasteRow = doc.createElement('div')
+    pasteRow.style.cssText = 'display:flex;gap:4px;align-items:stretch;'
+    const pasteArea = doc.createElement('textarea')
+    pasteArea.rows = 2
+    pasteArea.style.cssText = 'flex:1;border:1px solid var(--h84-fg);background:var(--h84-bg);color:var(--h84-fg);padding:3px 5px;font:inherit;resize:vertical;'
+    pasteArea.placeholder = en ? 'Or paste .h84.json here...' : '也可直接粘贴 .h84.json 到这里...'
+    const pasteCol = doc.createElement('div')
+    pasteCol.style.cssText = 'display:flex;flex-direction:column;gap:3px;'
+    const fromHostBtn = doc.createElement('button')
+    fromHostBtn.type = 'button'
+    fromHostBtn.className = 'h84-btn'
+    fromHostBtn.dataset.storeInstallFromHost = ''
+    fromHostBtn.style.background = 'var(--h84-invert-bg, var(--h84-fg))'
+    fromHostBtn.style.color = 'var(--h84-invert-fg, var(--h84-bg))'
+    fromHostBtn.textContent = en ? 'Install from Main Reply' : '从主回复提取安装'
+    fromHostBtn.addEventListener('click', async () => {
+      const latest = bridge?.getLatestAssistantMessage?.() || ''
+      const extracted = extractH84PackageJson(latest)
+      if (!extracted) {
+        statusBar.textContent = en
+          ? 'No valid h84-package/v1 JSON found in latest Main DSH reply.'
+          : '主 DSH 最新回复里未检测到合法的 h84-package/v1 JSON 代码块。'
+        return
+      }
+      try {
+        const res = await kernel.apps.importPackage(extracted)
+        if (!res.ok) throw new Error(res.error)
+        statusBar.textContent = en ? `Installed & launched ${res.manifest.name}!` : `已提取安装并启动 ${res.manifest.name}！`
+        notify?.(statusBar.textContent)
+        desktopApi?.openApp?.(res.id)
+        await render()
+      } catch (e) {
+        statusBar.textContent = `Extract ERR: ${e.message}`
+      }
+    })
+    const pasteBtn = doc.createElement('button')
+    pasteBtn.type = 'button'
+    pasteBtn.className = 'h84-btn'
+    pasteBtn.dataset.storePasteInstall = ''
+    pasteBtn.textContent = en ? 'Install Pasted' : '安装粘贴 JSON'
+    pasteBtn.addEventListener('click', async () => {
+      const raw = extractH84PackageJson(pasteArea.value) || pasteArea.value.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim()
+      if (!raw) return
+      try {
+        const res = await kernel.apps.importPackage(raw)
+        if (!res.ok) throw new Error(res.error)
+        pasteArea.value = ''
+        statusBar.textContent = en ? `Installed ${res.manifest.name}!` : `已安装并打开 ${res.manifest.name}！`
+        notify?.(statusBar.textContent)
+        desktopApi?.openApp?.(res.id)
+        await render()
+      } catch (e) {
+        statusBar.textContent = `JSON ERR: ${e.message}`
+      }
+    })
+    pasteCol.append(fromHostBtn, pasteBtn)
+    pasteRow.append(pasteArea, pasteCol)
+    aiCard.append(aiTitle, aiRow, pasteRow)
+    body.append(aiCard)
 
     // Local file picker fallback
     const fileRow = doc.createElement('div')

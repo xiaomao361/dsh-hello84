@@ -203,6 +203,7 @@ export async function readOpenAiSseMessage(res, onDelta) {
   const decoder = new TextDecoder()
   let buffer = ''
   let content = ''
+  let reasoningContent = ''
   const toolMap = new Map()
 
   while (true) {
@@ -220,6 +221,9 @@ export async function readOpenAiSseMessage(res, onDelta) {
       try { chunk = JSON.parse(dataStr) } catch { continue }
       const delta = chunk?.choices?.[0]?.delta
       if (!delta) continue
+      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+        reasoningContent += delta.reasoning_content
+      }
       if (typeof delta.content === 'string' && delta.content) {
         content += delta.content
         onDelta?.(delta.content, content)
@@ -247,6 +251,7 @@ export async function readOpenAiSseMessage(res, onDelta) {
   return {
     role: 'assistant',
     content: content || null,
+    ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
     ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
   }
 }

@@ -207,6 +207,20 @@ export const SIDECAR_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'read_vfs_file',
+      description: 'Read a text file from Hello 84 OS OPFS under /home/ (e.g. /home/Desktop/H84-DEV-GUIDE.md).',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Absolute VFS path under /home/, e.g. /home/Desktop/H84-DEV-GUIDE.md' },
+        },
+        required: ['path'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'remove_h84_app',
       description: 'Uninstall a .h84 app from Hello 84 OS.',
       parameters: {
@@ -248,8 +262,9 @@ export async function runSidecarTurn({
 
   const toolLogs = []
   let finalReply = ''
+  let lastReasoning = ''
 
-  for (let step = 0; step < 3; step++) {
+  for (let step = 0; step < 5; step++) {
     let result
     try {
       result = await requestChatCompletion({
@@ -257,7 +272,7 @@ export async function runSidecarTurn({
         messages: history,
         tools: SIDECAR_TOOLS,
         temperature: 0.4,
-        maxTokens: 3072,
+        maxTokens: 8192,
         stream,
         onDelta,
         fetchImpl,
@@ -279,10 +294,13 @@ export async function runSidecarTurn({
     if (!msg) {
       throw new Error(lang === 'en' ? 'Invalid model response format' : '模型返回格式异常（缺少回复内容）')
     }
+    if (typeof msg.reasoning_content === 'string' && msg.reasoning_content.trim()) {
+      lastReasoning = msg.reasoning_content.trim()
+    }
 
     const calls = msg.tool_calls || []
     if (!calls.length) {
-      finalReply = msg.content || ''
+      finalReply = (typeof msg.content === 'string' ? msg.content.trim() : '')
       break
     }
 
@@ -290,9 +308,19 @@ export async function runSidecarTurn({
     for (const call of calls) {
       const name = call.function?.name
       let args = {}
-      try { args = JSON.parse(call.function?.arguments || '{}') } catch {}
+      let parseErr = null
+      try {
+        args = JSON.parse(call.function?.arguments || '{}')
+      } catch (err) {
+        parseErr = err
+      }
       let toolRes = { ok: false, error: `Unknown tool: ${name}` }
-      if (typeof toolHandlers[name] === 'function') {
+      if (parseErr) {
+        toolRes = {
+          ok: false,
+          error: `Tool arguments JSON invalid or truncated (${parseErr.message}). Keep HTML concise and valid JSON.`,
+        }
+      } else if (typeof toolHandlers[name] === 'function') {
         try {
           toolRes = await toolHandlers[name](args)
         } catch (err) {
@@ -308,8 +336,29 @@ export async function runSidecarTurn({
     }
   }
 
+  let reply = finalReply
+  if (!reply && toolLogs.length) {
+    const lines = toolLogs.map(tl => {
+      const ok = tl.result?.ok !== false
+      if (!ok) return `• ${tl.name}: ${tl.result?.error || 'failed'}`
+      if (tl.name === 'list_h84_apps' && Array.isArray(tl.result?.apps)) {
+        const names = tl.result.apps.map(a => `${a.name} (${a.id})`).join('、')
+        return `• ${tl.name}: ${names || (lang === 'en' ? 'no .h84 apps installed' : '暂无已安装 .h84 应用')}`
+      }
+      const detail = tl.result?.id ? `${tl.result.name || tl.result.id} (${tl.result.id})` : 'OK'
+      return `• ${tl.name}: ${detail}`
+    })
+    reply = (lang === 'en' ? 'Tool summary:\n' : '工具执行结果：\n') + lines.join('\n')
+  } else if (!reply && lastReasoning) {
+    reply = lastReasoning
+  } else if (!reply) {
+    reply = lang === 'en'
+      ? '(Model returned an empty reply — try a shorter request or use SoftDisk -> Ask Main DSH to build .h84 apps.)'
+      : '（模型返回了空内容，可能是输出过长被截断；复杂 .h84 应用建议点 SoftDisk 里的「发给主 DSH 写应用」用主力大模型生成。）'
+  }
+
   return {
-    reply: finalReply || (lang === 'en' ? '(Tools completed)' : '（工具已执行完毕）'),
+    reply,
     toolLogs,
   }
 }
@@ -813,6 +862,19 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, scrapbookStore, ala
         lastError: pkg.lastError || null,
       }
     },
+    async read_vfs_file({ path } = {}) {
+      if (!kernel?.vfs) return { ok: false, error: 'OPFS VFS unavailable' }
+      const norm = String(path || '').trim()
+      if (!norm.startsWith('/home/')) {
+        return { ok: false, error: 'Only files under /home/ can be read' }
+      }
+      try {
+        const text = await kernel.vfs.readText(norm)
+        return { ok: true, path: norm, content: text.slice(0, 12000), truncated: text.length > 12000 }
+      } catch (err) {
+        return { ok: false, error: String(err?.message || err) }
+      }
+    },
     async remove_h84_app({ id } = {}) {
       if (!kernel?.apps) return { ok: false, error: 'Hello 84 OS kernel unavailable' }
       return kernel.apps.removeApp(id)
@@ -934,7 +996,33 @@ export function renderMiniDsh(doc, { win, bridge, noteStore, scrapbookStore, ala
       for (const tl of toolLogs) {
         const toolNode = doc.createElement('div')
         toolNode.className = 'h84-msg h84-msg-tool'
-        toolNode.textContent = `[TOOL:${tl.name}] ${JSON.stringify(tl.result)}`
+        if (tl.name === 'install_h84_app' && tl.result?.ok && tl.result?.id) {
+          toolNode.textContent = en
+            ? `[Installed] ${tl.result.name || tl.result.id} (${tl.result.id}) `
+            : `[已安装] ${tl.result.name || tl.result.id}（在桌面图标或点此运行） `
+          const openBtn = doc.createElement('button')
+          openBtn.type = 'button'
+          openBtn.className = 'h84-btn'
+          openBtn.style.marginLeft = '4px'
+          openBtn.textContent = en ? `Open ${tl.result.name || tl.result.id}` : `打开 ${tl.result.name || tl.result.id}`
+          openBtn.addEventListener('click', () => desktopApi?.openApp?.(tl.result.id))
+          toolNode.append(openBtn)
+        } else if (tl.name === 'list_h84_apps' && tl.result?.ok && Array.isArray(tl.result.apps)) {
+          toolNode.textContent = en
+            ? `[Installed .h84 Apps: ${tl.result.apps.length}] `
+            : `[已安装 .h84 应用：${tl.result.apps.length} 个] `
+          for (const a of tl.result.apps) {
+            const b = doc.createElement('button')
+            b.type = 'button'
+            b.className = 'h84-btn'
+            b.style.margin = '2px 3px 0 0'
+            b.textContent = en ? `Open ${a.name}` : `打开 ${a.name}`
+            b.addEventListener('click', () => desktopApi?.openApp?.(a.id))
+            toolNode.append(b)
+          }
+        } else {
+          toolNode.textContent = `[TOOL:${tl.name}] ${JSON.stringify(tl.result)}`
+        }
         logEl.insertBefore(toolNode, streamSlot.item)
       }
       streamSlot.setRich(reply)

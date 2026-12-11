@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T01:01:20.123Z",
+  "updatedAt": "2026-12-11T03:58:30.810Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -193,6 +193,61 @@
       "sha256": "08395317eae4b9ff41507f1657adca9f84801adb75f7dc2341af1f69d5949744",
       "source": "official",
       "url": "./apps/floppy-84.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "advent-350-zh",
+      "name": "巨洞冒险 '77",
+      "version": "1.0.0",
+      "description": "1977 Crowther & Woods 350分原版《巨洞冒险》完整汉化版，支持中英双语指令与 OPFS 存档。",
+      "width": 480,
+      "height": 380,
+      "icon": "terminal",
+      "permissions": [
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "3defba51427621e091d7a4c81c5f0444ce5f873ba540fcba5308ef165b3ddf22",
+      "source": "drop",
+      "url": "./apps/advent-350-zh.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "advent-350",
+      "name": "Colossal Cave",
+      "version": "1.0.0",
+      "description": "Authentic 1977 Crowther & Woods 350-point Colossal Cave Adventure (port by sulkasormi) with OPFS saves & AI companion.",
+      "width": 480,
+      "height": 380,
+      "icon": "terminal",
+      "permissions": [
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "e3142a7bc4e7dae96579002579e9510a3bbd04d6b2f9ea0f6ce2bb36285a4fd4",
+      "source": "drop",
+      "url": "./apps/advent-350.h84.json"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "app-studio",
+      "name": "App Studio '84",
+      "version": "1.0.0",
+      "description": "1-bit .h84 app workbench with 4 starter templates, JS syntax check, AI edit & one-click Desktop floppy export.",
+      "width": 480,
+      "height": 390,
+      "icon": "devkit",
+      "permissions": [
+        "fs:home",
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "72ded46bfb52a7b6180cc3400c521c75990e59efb2eed009477fbf384b58449c",
+      "source": "drop",
+      "url": "./apps/app-studio.h84.json"
     }
   ]
 }

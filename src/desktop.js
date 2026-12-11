@@ -752,6 +752,20 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   }
 
   async function openFileWithSystem(filePath, { preferEditor = false } = {}) {
+    if (!preferEditor && /\.h84\.json$/i.test(String(filePath || ''))) {
+      try {
+        const raw = await kernel.vfs.readText(filePath)
+        const res = await kernel.apps.importPackage(raw)
+        if (res.ok) {
+          notify(lang === 'en' ? `Installed ${res.manifest.name}` : `已安装并打开 ${res.manifest.name}`)
+          await openH84App(res.id)
+          return
+        }
+        notify(`Install ERR: ${res.error}`)
+      } catch (err) {
+        notify(`Install ERR: ${err?.message || err}`)
+      }
+    }
     if (!preferEditor) {
       const handlers = await kernel.apps.findAppsForFile(filePath)
       if (handlers.length > 0) {

@@ -9,6 +9,7 @@ import {
   mergeOfficialCatalog,
 } from '../src/kernel/store-catalog.js'
 import { bumpSemver, mergeBuiltInAndDrops, validateRegistryPackage } from '../scripts/registry-lib.mjs'
+import { extractH84PackageJson } from '../src/apps/softdisk-store.js'
 import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
 import { createTerminalEngine } from '../src/apps/terminal.js'
@@ -149,6 +150,23 @@ test('SoftDisk Store installs 1-bit Reader from catalog onto desktop and opens s
     await flushAsync()
     const setWin = widget.shadow.querySelector('.h84-win[data-app="settings"]')
     assert.match(setWin.querySelector('[data-os-summary]').textContent, /VFS:/)
+
+    // SoftDisk Remote/Import tab: Main DSH prompt bridge + extractH84PackageJson + Paste JSON install
+    storeWin.querySelector('[data-store-tab="remote"]').click()
+    await flushAsync()
+    const samplePkg = JSON.stringify({
+      format: 'h84-package/v1',
+      manifest: { id: 'pasted-demo', name: 'Pasted Demo', version: '1.0.0', permissions: ['ui'] },
+      html: '<!doctype html><html><body>Hi Pasted</body></html>',
+    })
+    assert.ok(extractH84PackageJson(`Here is your app:\n\`\`\`json\n${samplePkg}\n\`\`\``))
+    const pasteBtn = storeWin.querySelector('[data-store-paste-install]')
+    assert.ok(pasteBtn, 'Paste JSON install button should exist')
+    const pasteArea = storeWin.querySelector('textarea')
+    pasteArea.value = samplePkg
+    pasteBtn.click()
+    await flushAsync()
+    assert.ok(widget.shadow.querySelector('.h84-win[data-app="pasted-demo"]'), 'Pasted .h84 app should install and launch')
   } finally {
     widget.destroy()
     dom.window.close()
