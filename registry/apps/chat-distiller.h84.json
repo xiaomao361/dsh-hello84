@@ -5,8 +5,10 @@
     "id": "chat-distiller",
     "name": "Chat Distiller",
     "version": "1.0.0",
-    "icon": "floppy",
     "description": "Extract decisions & action items from the active DSH conversation.",
+    "width": 370,
+    "height": 300,
+    "icon": "floppy",
     "permissions": [
       "host:read",
       "host:write",
@@ -14,9 +16,7 @@
       "fs:home",
       "ui"
     ],
-    "fileTypes": [],
-    "width": 370,
-    "height": 300
+    "fileTypes": []
   },
   "html": "<!doctype html>\n<html>\n<body>\n  <div class=\"h84-stack\">\n    <div class=\"h84-row h84-between\">\n      <strong>DSH Chat Distiller</strong>\n      <button id=\"run-btn\" class=\"primary\">Distill Chat</button>\n    </div>\n    <textarea id=\"out\" rows=\"9\" placeholder=\"Click Distill Chat to extract key decisions & action items from the active DSH conversation...\"></textarea>\n    <div class=\"h84-row h84-between\">\n      <span id=\"status\" class=\"h84-muted\">Ready</span>\n      <div class=\"h84-row\">\n        <button id=\"save-btn\">Save /home/digest.md</button>\n        <button id=\"draft-btn\">Send to DSH Input</button>\n      </div>\n    </div>\n  </div>\n  <script>\n    const outEl = document.getElementById('out')\n    const statusEl = document.getElementById('status')\n\n    document.getElementById('run-btn').onclick = async () => {\n      statusEl.textContent = 'Reading host chat...'\n      try {\n        const msgs = await H84.host.getChat(10)\n        if (!msgs || !msgs.length) {\n          statusEl.textContent = 'No messages in active DSH chat'\n          return\n        }\n        const transcript = msgs.map(m => '[' + m.role + '] ' + m.text).join('\\n\\n')\n        statusEl.textContent = 'Distilling via AI...'\n        const res = await H84.ai.complete(\n          'Extract concise Decisions, Open Risks, and Next Actions in Markdown from this conversation:\\n\\n' + transcript.slice(0, 6000)\n        )\n        outEl.value = res.trim()\n        statusEl.textContent = 'Distilled ' + msgs.length + ' messages'\n      } catch (e) {\n        statusEl.textContent = 'ERR: ' + e.message\n      }\n    }\n\n    document.getElementById('save-btn').onclick = async () => {\n      if (!outEl.value.trim()) return\n      await H84.fs.write('/home/digest.md', outEl.value)\n      H84.ui.notify('Saved to /home/digest.md')\n      statusEl.textContent = 'Saved /home/digest.md'\n    }\n\n    document.getElementById('draft-btn').onclick = async () => {\n      if (!outEl.value.trim()) return\n      await H84.host.fillDraft(outEl.value, false)\n      H84.ui.notify('Inserted into DSH composer')\n    }\n  </script>\n</body>\n</html>"
 }

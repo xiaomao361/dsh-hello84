@@ -5,14 +5,14 @@
     "id": "mines-84",
     "name": "Mines",
     "version": "1.0.0",
-    "icon": "minesweeper",
     "description": "Classic 9x9 Minesweeper with safe first click and OPFS win counter.",
+    "width": 268,
+    "height": 304,
+    "icon": "minesweeper",
     "permissions": [
       "ui"
     ],
-    "fileTypes": [],
-    "width": 268,
-    "height": 304
+    "fileTypes": []
   },
   "html": "<!doctype html>\n<html>\n<head>\n<style>\n  .board { display:grid; grid-template-columns:repeat(9,24px); gap:1px; justify-content:center; }\n  .cell { width:24px; height:24px; padding:0; font-size:11px; font-weight:bold; display:flex; align-items:center; justify-content:center; }\n  .cell.open { background:var(--surface); box-shadow:none; }\n</style>\n</head>\n<body>\n  <div class=\"h84-stack\">\n    <div class=\"h84-row h84-between\">\n      <span id=\"info\">Mines: 10</span>\n      <button id=\"reset\" class=\"primary\">New Game</button>\n      <span id=\"best\" class=\"h84-muted\">Wins: 0</span>\n    </div>\n    <div id=\"board\" class=\"board\"></div>\n  </div>\n  <script>\n    const N = 9, M = 10, boardEl = document.getElementById('board'), infoEl = document.getElementById('info'), bestEl = document.getElementById('best')\n    let grid, over, first, wins = 0\n\n    async function loadWins() {\n      try { wins = Number(JSON.parse(await H84.fs.read('/home/data/mines-84/stats.json')).wins) || 0 } catch {}\n      bestEl.textContent = 'Wins: ' + wins\n    }\n    function init() {\n      grid = Array.from({ length: N * N }, () => ({ mine: false, open: false, flag: false, adj: 0 }))\n      over = false; first = true; infoEl.textContent = 'Mines: ' + M; render()\n    }\n    function neighbors(idx) {\n      const r = Math.floor(idx / N), c = idx % N, out = []\n      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {\n        if (!dr && !dc) continue\n        const nr = r + dr, nc = c + dc\n        if (nr >= 0 && nr < N && nc >= 0 && nc < N) out.push(nr * N + nc)\n      }\n      return out\n    }\n    function placeMines(safeIdx) {\n      let left = M\n      while (left > 0) {\n        const i = Math.floor(Math.random() * N * N)\n        if (i === safeIdx || grid[i].mine) continue\n        grid[i].mine = true; left--\n      }\n      for (let i = 0; i < N * N; i++) grid[i].adj = neighbors(i).filter(j => grid[j].mine).length\n    }\n    function reveal(idx) {\n      const cell = grid[idx]\n      if (cell.open || cell.flag) return\n      cell.open = true\n      if (cell.mine) { over = true; infoEl.textContent = 'BOOM!'; H84.ui.beep(); for (const c of grid) if (c.mine) c.open = true; return }\n      if (cell.adj === 0) for (const n of neighbors(idx)) reveal(n)\n      if (grid.filter(c => !c.mine && !c.open).length === 0) {\n        over = true; wins++; infoEl.textContent = 'YOU WIN!'; bestEl.textContent = 'Wins: ' + wins\n        H84.fs.write('/home/data/mines-84/stats.json', JSON.stringify({ wins })).catch(() => {})\n      }\n    }\n    function render() {\n      boardEl.innerHTML = ''\n      grid.forEach((c, i) => {\n        const b = document.createElement('button')\n        b.className = 'cell' + (c.open ? ' open' : '')\n        b.textContent = c.open ? (c.mine ? '*' : (c.adj || '')) : (c.flag ? 'F' : '')\n        b.onclick = () => { if (over) return; if (first) { first = false; placeMines(i) } reveal(i); render() }\n        b.oncontextmenu = e => { e.preventDefault(); if (over || c.open) return; c.flag = !c.flag; render() }\n        boardEl.append(b)\n      })\n    }\n    document.getElementById('reset').onclick = init\n    loadWins(); init()\n  </script>\n</body>\n</html>"
 }

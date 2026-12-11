@@ -1,15 +1,41 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-10T06:17:03.761Z",
+  "updatedAt": "2026-12-11T00:54:14.208Z",
   "apps": [
+    {
+      "schema": "h84/v1",
+      "id": "macweb-84",
+      "name": "MacWeb '84",
+      "version": "1.0.2",
+      "description": "1-bit retro browser with /hello84/web-proxy, RSS/JSON/OPFS support, Save-as-MD & AI Digest.",
+      "width": 460,
+      "height": 360,
+      "icon": "browser",
+      "permissions": [
+        "net",
+        "fs:home",
+        "ai",
+        "host:write",
+        "ui"
+      ],
+      "fileTypes": [
+        ".html",
+        ".htm"
+      ],
+      "sha256": "5f30a34602d256b2eea6db573df2247417728ebe22550d754ba5ff4f7c3fab41",
+      "source": "official",
+      "url": "./apps/macweb-84.h84.json"
+    },
     {
       "schema": "h84/v1",
       "id": "reader-1bit",
       "name": "1-bit Reader",
       "version": "1.1.0",
-      "icon": "doc",
       "description": "Distraction-free 1-bit Markdown reader with OPFS file picker, .md association & AI Digest.",
+      "width": 380,
+      "height": 330,
+      "icon": "doc",
       "permissions": [
         "fs:home",
         "ai",
@@ -20,8 +46,8 @@
         ".markdown",
         ".txt"
       ],
-      "width": 380,
-      "height": 330,
+      "sha256": "953729cf2d7414612b91d7cdcebee79feb190f75230b58a8c8adfa11770a76a5",
+      "source": "official",
       "url": "./apps/reader-1bit.h84.json"
     },
     {
@@ -29,14 +55,16 @@
       "id": "pomodoro",
       "name": "Pomodoro",
       "version": "1.0.0",
-      "icon": "floppy",
       "description": "Classic 25/15/5 focus timer with beep alert and OPFS session log.",
+      "width": 290,
+      "height": 220,
+      "icon": "floppy",
       "permissions": [
         "ui"
       ],
       "fileTypes": [],
-      "width": 290,
-      "height": 220,
+      "sha256": "abc7a063a3a04024286e5c85ef0828494e0e83c0191ede86b07a879dcd650f9d",
+      "source": "official",
       "url": "./apps/pomodoro.h84.json"
     },
     {
@@ -44,8 +72,10 @@
       "id": "chat-distiller",
       "name": "Chat Distiller",
       "version": "1.0.0",
-      "icon": "floppy",
       "description": "Extract decisions & action items from the active DSH conversation.",
+      "width": 370,
+      "height": 300,
+      "icon": "floppy",
       "permissions": [
         "host:read",
         "host:write",
@@ -54,8 +84,8 @@
         "ui"
       ],
       "fileTypes": [],
-      "width": 370,
-      "height": 300,
+      "sha256": "c29f6192861804ff86d3479965a71ab206b9528f55195e819f65cb1677e90862",
+      "source": "official",
       "url": "./apps/chat-distiller.h84.json"
     },
     {
@@ -63,15 +93,17 @@
       "id": "wasm-lab",
       "name": "WASM Lab",
       "version": "1.0.0",
-      "icon": "gear",
       "description": "Interactive workbench to execute /bin/*.wasm binaries in Web Worker.",
+      "width": 360,
+      "height": 300,
+      "icon": "gear",
       "permissions": [
         "proc",
         "ui"
       ],
       "fileTypes": [],
-      "width": 360,
-      "height": 300,
+      "sha256": "a5d8d62aeabbb8069849440676fe5e557191e51a47586b1851b2bc0fc799c475",
+      "source": "official",
       "url": "./apps/wasm-lab.h84.json"
     },
     {
@@ -79,14 +111,16 @@
       "id": "devkit-84",
       "name": "DevKit",
       "version": "1.0.0",
-      "icon": "devkit",
       "description": "JSON formatter/sorter, Base64/JWT decoder, Regex tester & Unix/UUID tools.",
+      "width": 380,
+      "height": 300,
+      "icon": "devkit",
       "permissions": [
         "ui"
       ],
       "fileTypes": [],
-      "width": 380,
-      "height": 300,
+      "sha256": "8432ba994ee22ba2348118366332d706a292c1337a14e1d0ee46b9dbbeed3782",
+      "source": "official",
       "url": "./apps/devkit-84.h84.json"
     },
     {
@@ -94,14 +128,16 @@
       "id": "calc-84",
       "name": "Calc",
       "version": "1.0.0",
-      "icon": "calculator",
       "description": "Classic 1984 calculator with DEC/HEX/BIN programmer radix modes.",
+      "width": 248,
+      "height": 300,
+      "icon": "calculator",
       "permissions": [
         "ui"
       ],
       "fileTypes": [],
-      "width": 248,
-      "height": 300,
+      "sha256": "8edf9d8724d565efd951a2e3a4caba5c535ffd622cebbb337e4f24306890facc",
+      "source": "official",
       "url": "./apps/calc-84.h84.json"
     },
     {
@@ -109,15 +145,17 @@
       "id": "macpaint-84",
       "name": "MacPaint",
       "version": "1.0.0",
-      "icon": "macpaint",
       "description": "1-bit pixel canvas with OPFS save/load.",
+      "width": 360,
+      "height": 292,
+      "icon": "macpaint",
       "permissions": [
         "fs:home",
         "ui"
       ],
       "fileTypes": [],
-      "width": 360,
-      "height": 292,
+      "sha256": "de75096f2d228f51b4e3a9b639fcb71b0f51b6dd17f544f12eda03b13d462773",
+      "source": "official",
       "url": "./apps/macpaint-84.h84.json"
     },
     {
@@ -125,14 +163,16 @@
       "id": "mines-84",
       "name": "Mines",
       "version": "1.0.0",
-      "icon": "minesweeper",
       "description": "Classic 9x9 Minesweeper with safe first click and OPFS win counter.",
+      "width": 268,
+      "height": 304,
+      "icon": "minesweeper",
       "permissions": [
         "ui"
       ],
       "fileTypes": [],
-      "width": 268,
-      "height": 304,
+      "sha256": "0c88753f6cd54404e5c64e2a1daa96e0854859a561ef2c3a11a3552ca0a6a1b3",
+      "source": "official",
       "url": "./apps/mines-84.h84.json"
     },
     {
@@ -140,16 +180,18 @@
       "id": "floppy-84",
       "name": "Floppy",
       "version": "1.0.0",
-      "icon": "floppy",
       "description": "Export sanitized DSH conversation Markdown directly to OPFS /home.",
+      "width": 360,
+      "height": 286,
+      "icon": "floppy",
       "permissions": [
         "host:read",
         "fs:home",
         "ui"
       ],
       "fileTypes": [],
-      "width": 360,
-      "height": 286,
+      "sha256": "08395317eae4b9ff41507f1657adca9f84801adb75f7dc2341af1f69d5949744",
+      "source": "official",
       "url": "./apps/floppy-84.h84.json"
     }
   ]

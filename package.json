@@ -1,6 +1,6 @@
 {
   "name": "dsh-hello84",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Hello '84 OS（你好 84）是 DeepSeek Harness 的复古 Macintosh 微内核桌面环境，内置统一 OPFS 硬盘、.h84 零构建应用沙盒、Web Worker WASI 运行时、Finder '84、SoftDisk 软盘商店、Mini DSH App 工厂与 InnerLife 伴生副脑。",
   "type": "module",
   "license": "MIT",
@@ -48,6 +48,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "registry": "node scripts/build-registry.mjs",
+    "registry:add": "node scripts/registry-add.mjs",
     "registry:deploy": "node scripts/deploy-registry.mjs",
     "test": "npm run build && node --test",
     "prepare": "npm run build",

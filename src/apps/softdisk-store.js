@@ -5,6 +5,7 @@ import {
   compareVersions,
   fetchOfficialRegistry,
   fetchRemoteRegistry,
+  mergeOfficialCatalog,
 } from '../kernel/store-catalog.js'
 import { getPrefs } from '../prefs.js'
 import { getLang } from '../i18n.js'
@@ -189,7 +190,9 @@ export function renderSoftDiskStore(doc, { win, kernel, desktopApi, fetchImpl, n
       syncBar.append(srcInfo, checkBtn)
       body.append(syncBar)
 
-      const catalogList = liveOfficialApps || OFFICIAL_SOFTDISK_CATALOG
+      const catalogList = liveOfficialApps
+        ? mergeOfficialCatalog(OFFICIAL_SOFTDISK_CATALOG, liveOfficialApps)
+        : OFFICIAL_SOFTDISK_CATALOG
       for (const item of catalogList) {
         const installed = installedMap.get(item.id)
         const isInstalled = Boolean(installed)

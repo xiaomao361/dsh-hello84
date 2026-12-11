@@ -6,7 +6,9 @@ import {
   compareVersions,
   fetchOfficialRegistry,
   fetchRemoteRegistry,
+  mergeOfficialCatalog,
 } from '../src/kernel/store-catalog.js'
+import { bumpSemver, mergeBuiltInAndDrops, validateRegistryPackage } from '../scripts/registry-lib.mjs'
 import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
 import { createTerminalEngine } from '../src/apps/terminal.js'
@@ -31,6 +33,20 @@ test('fetchRemoteRegistry validates URL scheme, resolves relative app URLs, and 
   assert.equal(compareVersions('1.1.0', '1.1.0'), 0)
   assert.equal(compareVersions('1.0.9', '1.1.0'), -1)
 
+  const merged = mergeOfficialCatalog(
+    [
+      { id: 'macweb-84', name: "MacWeb '84", version: '1.0.1', html: '<local/>' },
+      { id: 'reader-1bit', name: '1-bit Reader', version: '1.1.0', html: '<local-reader/>' },
+    ],
+    [
+      { id: 'reader-1bit', name: '1-bit Reader', version: '1.2.0', url: 'https://mirror/reader.json' },
+      { id: 'new-remote', name: 'New Remote', version: '1.0.0', url: 'https://mirror/new.json' },
+    ]
+  )
+  assert.deepEqual(merged.map(a => a.id), ['macweb-84', 'reader-1bit', 'new-remote'])
+  assert.equal(merged.find(a => a.id === 'macweb-84').version, '1.0.1')
+  assert.equal(merged.find(a => a.id === 'reader-1bit').version, '1.2.0')
+
   await assert.rejects(() => fetchRemoteRegistry('javascript:alert(1)'), /http/)
   const mockFetch = async url => {
     if (url.includes('down.example')) throw new Error('network down')
@@ -47,6 +63,38 @@ test('fetchRemoteRegistry validates URL scheme, resolves relative app URLs, and 
   assert.equal(res.sourceUrl, 'https://mirror.example/reg/registry.json')
   assert.equal(res.apps.length, 1)
   assert.equal(res.apps[0].url, 'https://mirror.example/reg/apps/ext-calc.h84.json')
+})
+
+test('registry-lib validates inline scripts, bumps semver, and merges drop-in floppies cleanly', () => {
+  assert.equal(bumpSemver('1.0.2', 'patch'), '1.0.3')
+  assert.equal(bumpSemver('1.0.2', 'minor'), '1.1.0')
+  assert.equal(bumpSemver('1.0.2', 'major'), '2.0.0')
+
+  const badScript = validateRegistryPackage({
+    format: 'h84-package/v1',
+    manifest: { id: 'broken-app', name: 'Broken' },
+    html: '<html><body><script>const x = (;</script></body></html>',
+  })
+  assert.equal(badScript.ok, false)
+  assert.match(badScript.error, /syntax error/i)
+
+  const goodDrop = validateRegistryPackage({
+    format: 'h84-package/v1',
+    manifest: { id: 'rss-84', name: "RSS '84", version: '1.0.0', permissions: ['net', 'ui'] },
+    html: '<html><body><script>const ok = 1 + 1;</script></body></html>',
+  })
+  assert.equal(goodDrop.ok, true)
+
+  const merged = mergeBuiltInAndDrops(
+    [{ id: 'macweb-84', name: "MacWeb '84", version: '1.0.2', html: '<html><body>v102</body></html>' }],
+    [
+      { manifest: { id: 'macweb-84', name: "MacWeb '84", version: '1.0.3', permissions: ['net', 'ui'] }, html: '<html><body>v103</body></html>', source: 'drops/macweb-84.h84.json' },
+      { manifest: goodDrop.manifest, html: goodDrop.html, source: 'drops/rss-84.h84.json' },
+    ]
+  )
+  assert.deepEqual(merged.map(m => m.manifest.id), ['macweb-84', 'rss-84'])
+  assert.equal(merged[0].manifest.version, '1.0.3')
+  assert.equal(merged[0].source, 'drops/macweb-84.h84.json')
 })
 
 test('SoftDisk Store installs 1-bit Reader from catalog onto desktop and opens sandboxed window', async () => {

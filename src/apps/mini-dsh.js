@@ -170,7 +170,7 @@ export const SIDECAR_TOOLS = [
           description: { type: 'string', description: 'Brief summary of what the app does' },
           permissions: {
             type: 'array',
-            items: { type: 'string', enum: ['fs:home', 'ai', 'host:read', 'host:write', 'proc', 'ui'] },
+            items: { type: 'string', enum: ['fs:home', 'ai', 'net', 'host:read', 'host:write', 'proc', 'ui'] },
             description: 'Permissions requested by the app',
           },
           width: { type: 'number', description: 'Window width in px (220-540, default 340)' },

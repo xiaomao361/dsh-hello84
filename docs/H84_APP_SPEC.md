@@ -36,8 +36,8 @@ Save as `<id>.h84.json` and drag directly onto the Hello '84 desktop to install:
 | `id` | Yes | 2–32 chars matching `/^[a-z0-9][a-z0-9-]{1,31}$/` (cannot collide with built-in ROM IDs) |
 | `name` | Yes | Display name shown under desktop icon and in window title bar |
 | `version` | No | Semver string (default `0.1.0`) |
-| `icon` | No | Built-in 32×32 pixel icon name (`floppy`, `devkit`, `calculator`, `macpaint`, `minesweeper`, `folder`, `doc`, `gear`, `alarm`, `notepad`, `scrapbook`, `terminal`) |
-| `permissions` | No | Subset of `["fs:home", "ai", "host:read", "host:write", "proc", "ui"]` |
+| `icon` | No | Built-in 32×32 pixel icon name (`floppy`, `browser`, `devkit`, `calculator`, `macpaint`, `minesweeper`, `folder`, `doc`, `gear`, `alarm`, `notepad`, `scrapbook`, `terminal`) |
+| `permissions` | No | Subset of `["fs:home", "ai", "net", "host:read", "host:write", "proc", "ui"]` |
 | `width` / `height` | No | Initial window size in px (`220–540` × `180–460`) |
 
 ## 3. `window.H84` Syscall SDK
@@ -51,6 +51,8 @@ All methods return Promises and are permission-enforced by the host kernel:
   - `H84.fs.rm(path)` → `Promise<boolean>`
 - **System AI (`ai`)** — reuses the user's Control Panel model configuration
   - `H84.ai.complete(prompt, { system?, maxTokens? })` → `Promise<string>`
+- **Network (`net`)** — read-only HTTP/HTTPS GET via SSRF-guarded `/hello84/web-proxy` (falls back to direct fetch)
+  - `H84.net.fetch(url, { timeoutMs?, maxChars?, direct? })` → `Promise<{ ok, status, url, contentType, text, truncated, via }>`
 - **Host DSH Bridge (`host:read`, `host:write`)**
   - `H84.host.getChat(limit?)` → `Promise<Array<{ role, text }>>`
   - `H84.host.fillDraft(text, replace?)` → `Promise<boolean>`

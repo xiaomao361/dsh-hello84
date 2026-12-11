@@ -43,11 +43,12 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 ### \`manifest\` 字段说明
 - \`id\`：2~32 位小写字母/数字/连字符（不可与内置 ROM 应用重名）
 - \`name\`：桌面图标与窗口标题
-- \`icon\`：可选内置 32×32 像素图标名（\`floppy\` / \`devkit\` / \`calculator\` / \`macpaint\` / \`minesweeper\` / \`folder\` / \`doc\` / \`gear\` / \`alarm\` / \`notepad\` / \`scrapbook\` / \`terminal\`）
+- \`icon\`：可选内置 32×32 像素图标名（\`floppy\` / \`browser\` / \`devkit\` / \`calculator\` / \`macpaint\` / \`minesweeper\` / \`folder\` / \`doc\` / \`gear\` / \`alarm\` / \`notepad\` / \`scrapbook\` / \`terminal\`）
 - \`permissions\`：按需声明权限白名单：
   - \`ui\`：系统提示、蜂鸣音、改窗口标题（默认授予）
   - \`fs:home\`：读写 \`/home/...\`（注意：应用私有目录 \`/home/data/<app-id>/...\` 无需声明即可读写）
   - \`ai\`：调用 \`H84.ai.complete()\`（复用 Control Panel 模型配置，无需自己管 Key）
+  - \`net\`：调用 \`H84.net.fetch(url)\` 抓取只读网页/RSS/JSON（自动走 SSRF 保护的 \`/hello84/web-proxy\`，无代理时降级直连）
   - \`host:read\` / \`host:write\`：读取 DSH 当前主会话 / 填充主输入框
   - \`proc\`：在 Web Worker 中运行 \`/bin/*.wasm\` 二进制
 
@@ -57,6 +58,7 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 
 - \`H84.fs.read(path)\` / \`H84.fs.write(path, text)\` / \`H84.fs.list(dir)\` / \`H84.fs.rm(path)\`
 - \`H84.ai.complete(prompt, { system, maxTokens })\`
+- \`H84.net.fetch(url, { timeoutMs, maxChars })\`
 - \`H84.host.getChat(limit)\` / \`H84.host.fillDraft(text, replace)\`
 - \`H84.proc.listBins()\` / \`H84.proc.exec(cmd, args, { stdin, timeoutMs })\`
 - \`H84.ui.notify(msg)\` / \`H84.ui.beep()\` / \`H84.ui.setTitle(title)\`

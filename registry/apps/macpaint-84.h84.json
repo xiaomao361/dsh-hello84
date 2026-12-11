@@ -5,15 +5,15 @@
     "id": "macpaint-84",
     "name": "MacPaint",
     "version": "1.0.0",
-    "icon": "macpaint",
     "description": "1-bit pixel canvas with OPFS save/load.",
+    "width": 360,
+    "height": 292,
+    "icon": "macpaint",
     "permissions": [
       "fs:home",
       "ui"
     ],
-    "fileTypes": [],
-    "width": 360,
-    "height": 292
+    "fileTypes": []
   },
   "html": "<!doctype html>\n<html>\n<body>\n  <div class=\"h84-stack\">\n    <div class=\"h84-row h84-between\">\n      <div class=\"h84-row\">\n        <button id=\"pen\" class=\"primary\">Pen</button>\n        <button id=\"era\">Erase</button>\n        <button id=\"clr\">Clear</button>\n      </div>\n      <div class=\"h84-row\">\n        <button id=\"save\">Save</button>\n        <button id=\"load\">Load</button>\n      </div>\n    </div>\n    <canvas id=\"cv\" width=\"320\" height=\"190\" style=\"border:1px solid var(--border);background:#fff;cursor:crosshair;width:100%;image-rendering:pixelated;\"></canvas>\n    <div id=\"st\" class=\"h84-muted\">Draw 1-bit pixel art — saves to /home/macpaint.png.txt</div>\n  </div>\n  <script>\n    const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), st = document.getElementById('st')\n    let tool = 'pen', down = false, last = null\n    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height)\n\n    function pt(e) {\n      const r = cv.getBoundingClientRect()\n      return { x: Math.round((e.clientX - r.left) * cv.width / r.width), y: Math.round((e.clientY - r.top) * cv.height / r.height) }\n    }\n    function dot(p) {\n      ctx.fillStyle = tool === 'pen' ? '#111111' : '#ffffff'\n      const sz = tool === 'pen' ? 2 : 8\n      ctx.fillRect(p.x - (sz >> 1), p.y - (sz >> 1), sz, sz)\n    }\n    cv.onpointerdown = e => { down = true; last = pt(e); dot(last) }\n    cv.onpointermove = e => {\n      if (!down) return\n      const p = pt(e)\n      const steps = Math.max(1, Math.hypot(p.x - last.x, p.y - last.y))\n      for (let i = 0; i <= steps; i++) {\n        dot({ x: Math.round(last.x + (p.x - last.x) * i / steps), y: Math.round(last.y + (p.y - last.y) * i / steps) })\n      }\n      last = p\n    }\n    window.onpointerup = () => { down = false; last = null }\n\n    const penBtn = document.getElementById('pen'), eraBtn = document.getElementById('era')\n    penBtn.onclick = () => { tool = 'pen'; penBtn.className = 'primary'; eraBtn.className = '' }\n    eraBtn.onclick = () => { tool = 'era'; eraBtn.className = 'primary'; penBtn.className = '' }\n    document.getElementById('clr').onclick = () => { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height) }\n    document.getElementById('save').onclick = async () => {\n      await H84.fs.write('/home/macpaint.dataurl', cv.toDataURL('image/png'))\n      st.textContent = 'Saved to /home/macpaint.dataurl'\n      H84.ui.notify('MacPaint saved!')\n    }\n    document.getElementById('load').onclick = async () => {\n      try {\n        const url = await H84.fs.read('/home/macpaint.dataurl')\n        const img = new Image()\n        img.onload = () => { ctx.drawImage(img, 0, 0); st.textContent = 'Loaded!' }\n        img.src = url\n      } catch { st.textContent = 'No saved drawing yet' }\n    }\n  </script>\n</body>\n</html>"
 }

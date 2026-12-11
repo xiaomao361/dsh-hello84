@@ -1,5 +1,6 @@
 // Hello '84 OS — SoftDisk Store Official Catalog & Remote Registry Loader
 import { CLASSIC_MIGRATED_APPS } from './store-classic-apps.js'
+import { MACWEB_CATALOG_ENTRY } from './store-macweb.js'
 
 const READER_HTML = `<!doctype html>
 <html>
@@ -408,6 +409,7 @@ const WASM_LAB_HTML = `<!doctype html>
 </html>`
 
 export const OFFICIAL_SOFTDISK_CATALOG = [
+  MACWEB_CATALOG_ENTRY,
   {
     id: 'reader-1bit',
     name: '1-bit Reader',
@@ -471,6 +473,27 @@ export function compareVersions(a, b) {
     if (da < db) return -1
   }
   return 0
+}
+
+export function mergeOfficialCatalog(builtIn = OFFICIAL_SOFTDISK_CATALOG, remoteApps = []) {
+  const byId = new Map()
+  const order = []
+  for (const item of builtIn || []) {
+    if (!item?.id) continue
+    byId.set(item.id, item)
+    order.push(item.id)
+  }
+  for (const item of remoteApps || []) {
+    if (!item?.id) continue
+    const existing = byId.get(item.id)
+    if (!existing) {
+      byId.set(item.id, item)
+      order.push(item.id)
+    } else if (compareVersions(item.version, existing.version) > 0) {
+      byId.set(item.id, item)
+    }
+  }
+  return order.map(id => byId.get(id))
 }
 
 export async function fetchRemoteRegistry(url, fetchImpl = globalThis.fetch, { timeoutMs = 4500 } = {}) {

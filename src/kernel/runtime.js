@@ -82,6 +82,9 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
     ai: Object.freeze({
       complete: (prompt, opts) => call('ai.complete', { prompt, ...(opts || {}) }),
     }),
+    net: Object.freeze({
+      fetch: (url, opts) => call('net.fetch', { url, ...(opts || {}) }),
+    }),
     host: Object.freeze({
       getChat: (limit) => call('host.getChat', { limit }),
       fillDraft: (text, replace) => call('host.fillDraft', { text, replace }),
@@ -204,6 +207,88 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
           maxTokens: Math.max(64, Math.min(2048, Number(args.maxTokens) || 800)),
         })
         return String(res?.content || '')
+      }
+
+      case 'net.fetch': {
+        requirePerm('net')
+        const rawUrl = String(args.url || '').trim()
+        let parsed
+        try {
+          parsed = new URL(rawUrl)
+        } catch {
+          throw new Error('Invalid URL')
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new Error('Only http:// and https:// URLs are allowed')
+        }
+        const targetUrl = parsed.toString()
+        const fetcher = fetchImpl || win?.fetch?.bind(win) || globalThis.fetch
+        if (typeof fetcher !== 'function') {
+          throw new Error('Fetch API is unavailable in this environment')
+        }
+        const timeoutMs = Math.max(1000, Math.min(25000, Number(args.timeoutMs) || 15000))
+        const maxChars = Math.max(1024, Math.min(1536 * 1024, Number(args.maxChars) || 1024 * 1024))
+        const canTryProxy = !args.direct && win?.location?.protocol !== 'file:'
+
+        if (canTryProxy) {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+          try {
+            const baseHref = win?.document?.baseURI || ''
+            const proxyBase = baseHref && !baseHref.startsWith('file:')
+              ? new URL('hello84/web-proxy', baseHref).toString()
+              : '/hello84/web-proxy'
+            const proxyUrl = `${proxyBase}?url=${encodeURIComponent(targetUrl)}`
+            const proxyResp = await fetcher(proxyUrl, ctrl ? { method: 'GET', signal: ctrl.signal } : { method: 'GET' })
+            const ct = String(proxyResp?.headers?.get?.('content-type') || '').toLowerCase()
+            if (ct.includes('application/json')) {
+              const data = await proxyResp.json()
+              if (data && data.ok === true && typeof data.body === 'string') {
+                const truncated = Boolean(data.truncated) || data.body.length > maxChars
+                return {
+                  ok: Number(data.status || 200) < 400,
+                  status: Number(data.status || 200),
+                  url: String(data.url || targetUrl),
+                  contentType: String(data.contentType || 'text/plain'),
+                  text: data.body.slice(0, maxChars),
+                  truncated,
+                  via: 'proxy',
+                }
+              }
+              if (data && data.ok === false && data.error) {
+                throw new Error(String(data.error))
+              }
+            }
+          } catch (err) {
+            if (err && /blocked|credentials|Unsupported content-type|Too many redirects|Invalid target URL/i.test(String(err.message || ''))) {
+              throw err
+            }
+            // Proxy route unavailable or returned non-JSON (e.g. SPA fallback / offline preview) — fall back to direct fetch
+          } finally {
+            if (timer) clearTimeout(timer)
+          }
+        }
+
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+        try {
+          const resp = await fetcher(targetUrl, ctrl ? { method: 'GET', signal: ctrl.signal } : { method: 'GET' })
+          const rawText = await resp.text()
+          const truncated = rawText.length > maxChars
+          return {
+            ok: Boolean(resp.ok),
+            status: Number(resp.status || 200),
+            url: String(resp.url || targetUrl),
+            contentType: String(resp.headers?.get?.('content-type') || 'text/plain'),
+            text: rawText.slice(0, maxChars),
+            truncated,
+            via: 'direct',
+          }
+        } catch (err) {
+          throw new Error(`Fetch failed (CORS or network error; DSH /hello84/web-proxy unavailable): ${err?.message || err}`)
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
       }
 
       case 'proc.listBins': {

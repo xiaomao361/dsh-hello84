@@ -11,6 +11,7 @@ const RESERVED_IDS = new Set([
 export const ALLOWED_PERMISSIONS = new Set([
   'fs:home',
   'ai',
+  'net',
   'host:read',
   'host:write',
   'proc',
