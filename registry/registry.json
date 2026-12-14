@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-11T07:27:33.368Z",
+  "updatedAt": "2026-12-14T08:29:29.276Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -249,6 +249,44 @@
       "sha256": "e41646835614cc6ba65461b4e55dc1a9efbdc6524e8e6ef08972327162afa88c",
       "source": "drop",
       "url": "./apps/app-studio.h84.json?v=1.1.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "doom-84",
+      "name": "DOOM '84",
+      "version": "1.0.1",
+      "description": "真·1993 DOOM (WASM) 运行在 1984 小 Mac 里！支持 4 阶复古灰阶 / 原版 256 色 / 1-bit 抖动秒切与 8-bit 音效/E1M1 BGM。",
+      "width": 480,
+      "height": 360,
+      "icon": "terminal",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "fe0504401a89a9b4ea03f37da98ea3e415892d0fcabb9397bb4a648499607e59",
+      "source": "drop",
+      "url": "./apps/doom-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "mactracker-84",
+      "name": "MacTracker '84",
+      "version": "1.0.1",
+      "description": "零乐理 1-bit 复古芯片编曲机：5 轨 16 步音序器、防跑调五声音阶、实时示波器/频谱、AI 一键编曲与 OPFS 曲库。",
+      "width": 480,
+      "height": 360,
+      "icon": "alarm",
+      "permissions": [
+        "fs:home",
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [
+        ".m84"
+      ],
+      "sha256": "15732d15d3695a626462e3e151e53e53e009786f98a3fbae30170bc114b05f66",
+      "source": "drop",
+      "url": "./apps/mactracker-84.h84.json?v=1.0.1"
     }
   ]
 }
