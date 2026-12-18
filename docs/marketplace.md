@@ -2,10 +2,10 @@
 
 **Hello '84 OS（你好 84）** 是 DeepSeek Harness 里的复古 Macintosh 桌面。角落的小 Mac 会显示宿主的任务状态。展开后可用 Mini DSH 浏览会话，用 Finder 和 Terminal 管理同一块虚拟硬盘，或从 SoftDisk 安装应用。
 
-0.6.1 在 0.6.0 共享文件系统、Finder '84、SoftDisk、`.h84` 应用沙盒与 Web Worker WASI 之上，进一步加入：
-- DSH `webServer` 正牌挂载的 SSRF 保护 `/hello84/web-proxy` 与 `H84.net.fetch()` 内核联网能力；
-- 无状态 1-bit 复古浏览器 **MacWeb '84**、**DOOM '84**、1977 350 分《巨洞冒险》英/中双版（**Colossal Cave** / **巨洞冒险 '77**）、**MacTracker '84**、**MacDither '84** 与 **App Studio '84**（官方源共 16 款软盘）；
-- SoftDisk「填入主 DSH 框 → 从主回复提取安装」零手册造 App 闭环、桌面双击 `.h84.json` 秒装，以及 Mini DSH 推理模型工具链修复。
+0.6.2 在 0.6.0/0.6.1 之上进一步打磨了窗口交互与微内核底座：
+- **桌面与交互**：新增 `1×` / `WIDE` 宽屏机壳切换、窗口边界钳制与位置尺寸记忆、标题栏 Zoom Box 最大化/还原、菜单栏右侧窗口切换器（支持 ``Alt+` ``）、`.h84` iframe 焦点透传与全局拖拽遮罩；SoftDisk 支持搜索、分类筛选、自定义图标与敏感权限标注。
+- **MiniOS 内核与 SDK**：`.h84` 沙盒启用 `allow-scripts allow-downloads`（修复 PNG 等导出），补齐 `H84.fs` 二进制与 `mkdir`/`move`/`exists`/`stat`、`H84.ui.pickFile`/`saveFile` 权限隔离弹窗、`H84.clipboard`、`H84.ipc`、安全清洗的自定义 32×32 SVG/PNG 图标，以及带「重载 / 复制 / AI 修」的崩溃恢复条。
+- **软盘与联网生态**：DSH `webServer` 正牌挂载的 SSRF 保护 `/hello84/web-proxy` 与 `H84.net.fetch()`；官方源现提供 **16 款**软盘（含 **MacWeb '84**、**DOOM '84**、**Colossal Cave** / **巨洞冒险 '77**、**MacTracker '84**、**MacDither '84** 与 **App Studio '84**），支持 SoftDisk「填入主 DSH 框 → 从主回复提取安装」与桌面双击 `.h84.json` 秒装。
 
 | 项目 | 内容 |
 | --- | --- |

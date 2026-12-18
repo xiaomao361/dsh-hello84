@@ -32,7 +32,7 @@ dsh plugin --profile web add dsh-hello84
 
 重新启动相应的 DSH，点击角落的小 Mac，在它的 Apple 菜单中选择 **About Hello '84…**，可查看已加载的插件版本。
 
-## 0.6.1 使用指南
+## 0.6.2 使用指南
 
 Hello '84 OS 把桌面、Finder 和 Terminal 接到了同一块虚拟硬盘。展开角落的小 Mac，可以先从桌面文件、应用安装和 Mini DSH 开始。
 
@@ -48,7 +48,7 @@ echo "Hello '84" > /home/Desktop/hello.txt
 
 ### 从 SoftDisk 安装应用
 
-打开桌面的 **SoftDisk → 官方软盘**，选择应用并点击 **安装**，桌面就会出现应用图标。点击 **检查官方源更新** 可从官方软件源（`https://h84.zhou-wei.com/registry.json`）按版本合并同步最新软盘，不会覆盖本地内置的新应用。
+打开桌面的 **SoftDisk → 官方软盘**，支持搜索与分类筛选，选择应用并点击 **安装**，桌面就会出现应用图标。点击 **检查官方源更新** 可从官方软件源（`https://h84.zhou-wei.com/registry.json`）按版本合并同步最新软盘，不会覆盖本地内置的新应用。
 
 当前官方源提供 **16 款**免构建 `.h84` 软盘：
 - **网络与阅读**：**MacWeb '84**（无状态 1-bit 复古浏览器，支持站内搜索表单、RSS/Atom、JSON、本地 OPFS、一键存 `.md` 与 AI 摘要）、**1-bit Reader**（`.md`/`.txt` 阅读器）。
@@ -75,7 +75,7 @@ InnerLife 的「允许后台调用模型」默认关闭，后台观察使用本�
 
 ### 开发 `.h84` 应用与运行 WASI
 
-`.h84` 应用用 HTML 和 manifest 打包，无需构建。应用在沙盒 iframe 中运行，可通过权限受控的 `window.H84` SDK 使用文件（`fs`）、只读联网（`net`，经 DSH 服务端带 SSRF 校验的 `/hello84/web-proxy`）、宿主（`host`）、WASI（`proc`）和模型（`ai`）能力。
+`.h84` 应用用 HTML 和 manifest 打包，无需构建。应用在沙盒 iframe（`allow-scripts allow-downloads`）中运行，支持自定义 32×32 安全内联 SVG/PNG 图标，并可通过权限受控的 `window.H84` SDK 使用文件（`fs`，含二进制读写、`mkdir`/`move`/`exists`/`stat`）、系统文件选择/保存弹窗（`ui.pickFile`/`saveFile`）、共享剪贴板与 IPC（`clipboard`/`ipc`）、只读联网（`net`，经 DSH 服务端带 SSRF 校验的 `/hello84/web-proxy`）、宿主（`host`）、WASI（`proc`）和模型（`ai`）能力。
 
 现在有 **3 种零门槛方式**开发自己的 `.h84` 应用：
 1. **用主 DSH 大模型一键生成（推荐）**：打开 **SoftDisk → 远程源 / 导入**，输入一句点子 → 点 **「填入主 DSH 框」**（自动附带完整防踩坑 `.h84` 开发规范）→ 主大模型回复后，点 **「从主回复提取安装」** 秒装秒开。
@@ -95,7 +95,7 @@ echo "hello 1984" | upper
 
 ## Terminal 快捷指令速查
 
-按 `Alt+8` 或 `⌘/Ctrl+Shift+8` 展开和收起小 Mac。右击角落的小 Mac 可打开快捷菜单，双击小 Mac 内的窗口标题栏可折叠或展开窗口内容。
+按 `Alt+8` 或 `⌘/Ctrl+Shift+8` 展开和收起小 Mac，``Alt+` `` 在已打开窗口间切换。机壳顶部可切换 `1×` / `WIDE` 宽屏尺寸；右击角落的小 Mac 可打开快捷菜单，双击窗口标题栏可折叠或展开窗口内容，点击标题栏右侧 Zoom Box 可最大化/还原，菜单栏右侧 `◫` 可快速管理全部打开窗口。
 
 | 指令 | 说明 |
 | --- | --- |
@@ -137,7 +137,7 @@ npm run build      # 生成单文件 lib/client.js（内联 CSS，零外链）
 npm run preview    # 生成离线交互预览 dist/preview.html
 npm run registry   # 合并内置软盘 + registry/drops/ 重新生成官方软件源
 npm run registry:add -- <app.h84.json> [--bump patch] [--deploy]  # 校验并上架/热更云端软盘
-npm test           # 运行构建与全部 57 项单元测试（node --test + jsdom）
+npm test           # 运行构建与全部 60 项单元测试（node --test + jsdom）
 ```
 
 ## 许可证
