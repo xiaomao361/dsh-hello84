@@ -136,3 +136,87 @@ test('Desktop & Terminal integrate .h84 lifecycle: h84 new -> desktop icon -> sa
     dom.window.close()
   }
 })
+
+test('Desktop UI: wide chassis toggle, window clamp, zoom box, switcher menu, drag shield, and iframe focus bridge', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://dsh.local/' })
+  const win = dom.window
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '')
+  try {
+    widget.setExpanded(true)
+    const stage = widget.shadow.querySelector('.h84-stage')
+    const layer = widget.shadow.querySelector('.h84-windows-layer')
+    const sizeBtn = widget.shadow.querySelector('[data-hw="size"]')
+    const winMenuBtn = widget.shadow.querySelector('[data-menu="windows"]')
+    const dropdown = widget.shadow.querySelector('[data-dropdown]')
+
+    // 1. Wide chassis toggle persists
+    assert.equal(stage.dataset.chassisSize, 'standard')
+    sizeBtn.click()
+    assert.equal(stage.dataset.chassisSize, 'wide')
+    assert.equal(sizeBtn.textContent, 'WIDE')
+    sizeBtn.click()
+    assert.equal(stage.dataset.chassisSize, 'standard')
+
+    // 2. Oversized .h84 window gets clamped within standard layer bounds (498x373 fallback)
+    await widget.kernel.apps.installApp({
+      manifest: { id: 'big-app', name: 'Big App', width: 540, height: 460, permissions: ['ui'] },
+      html: buildStarterAppHtml('Big App'),
+    })
+    widget.openApp('big-app')
+    await flushAsync()
+    const bigWin = widget.shadow.querySelector('.h84-win[data-app="big-app"]')
+    assert.ok(bigWin)
+    assert.ok(parseFloat(bigWin.style.width) <= 490)
+    assert.ok(parseFloat(bigWin.style.height) <= 365)
+
+    // 3. Zoom box toggles maximize/restore
+    const origW = bigWin.style.width
+    const origH = bigWin.style.height
+    const zoomBtn = bigWin.querySelector('.h84-win-zoom')
+    zoomBtn.click()
+    assert.equal(bigWin.classList.contains('is-maximized'), true)
+    assert.equal(bigWin.style.left, '2px')
+    assert.equal(bigWin.style.top, '2px')
+    zoomBtn.click()
+    assert.equal(bigWin.classList.contains('is-maximized'), false)
+    assert.equal(bigWin.style.width, origW)
+    assert.equal(bigWin.style.height, origH)
+
+    // 4. Drag adds global is-window-busy shield and pointercancel clears it
+    const bar = bigWin.querySelector('.h84-win-bar')
+    bar.dispatchEvent(new win.Event('pointerdown', { bubbles: true }))
+    assert.equal(layer.classList.contains('is-window-busy'), true)
+    win.dispatchEvent(new win.Event('pointercancel'))
+    assert.equal(layer.classList.contains('is-window-busy'), false)
+
+    // 5. Window switcher menu updates count, aligns right, and unshades/focuses chosen window
+    assert.match(winMenuBtn.textContent, /2/)
+    const miniWin = widget.shadow.querySelector('.h84-win[data-app="mini-dsh"]')
+    miniWin.classList.add('is-shaded')
+    winMenuBtn.click()
+    assert.equal(dropdown.hidden, false)
+    assert.equal(dropdown.style.right, '2px')
+    const miniItem = [...dropdown.querySelectorAll('.h84-drop-item')].find(b => b.textContent.includes('Mini DSH'))
+    assert.ok(miniItem && miniItem.textContent.includes('[—]'))
+    miniItem.click()
+    assert.equal(miniWin.classList.contains('is-shaded'), false)
+    assert.equal(miniWin.classList.contains('is-focused'), true)
+
+    // 6. Alt+` cycles focus back to big-app
+    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: '`', code: 'Backquote', altKey: true }))
+    assert.equal(bigWin.classList.contains('is-focused'), true)
+
+    // 7. Sandboxed srcdoc includes focus bridge
+    const iframe = bigWin.querySelector('iframe.h84-sandbox-frame')
+    assert.match(iframe.srcdoc, /type:\s*'focus'/)
+
+    // 8. Closing focused window restores focus to remaining top window and decrements count
+    widget.closeApp('big-app')
+    assert.equal(miniWin.classList.contains('is-focused'), true)
+    assert.match(winMenuBtn.textContent, /1/)
+  } finally {
+    widget.destroy()
+    dom.window.close()
+  }
+})

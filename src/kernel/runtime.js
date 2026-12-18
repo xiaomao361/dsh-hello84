@@ -69,6 +69,13 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
       parent.postMessage({ __h84Nonce: NONCE, type: 'error', message: String(message || 'Unknown error') }, '*');
     } catch {}
   }
+  function notifyFocus() {
+    try {
+      parent.postMessage({ __h84Nonce: NONCE, type: 'focus' }, '*');
+    } catch {}
+  }
+  window.addEventListener('pointerdown', notifyFocus, true);
+  window.addEventListener('focus', notifyFocus);
   window.addEventListener('error', (ev) => reportError(ev.message || (ev.error && ev.error.message) || 'Script error'));
   window.addEventListener('unhandledrejection', (ev) => reportError((ev.reason && ev.reason.message) || String(ev.reason || 'Unhandled rejection')));
 
@@ -311,7 +318,7 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
   }
 }
 
-export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, notify, fetchImpl }) {
+export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, onFocus, notify, fetchImpl }) {
   const wrap = doc.createElement('div')
   wrap.className = 'h84-sandbox-wrap'
   wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;'
@@ -359,6 +366,11 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
     if (!iframe.contentWindow || ev.source !== iframe.contentWindow) return
     const msg = ev.data
     if (!msg || msg.__h84Nonce !== nonce) return
+
+    if (msg.type === 'focus') {
+      try { onFocus?.() } catch {}
+      return
+    }
 
     if (msg.type === 'error') {
       const text = String(msg.message || 'App runtime error')

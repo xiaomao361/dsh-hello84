@@ -73,6 +73,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   let lang = getLang(win)
   const tr = (key, ...args) => t(lang, 'desktop', key, ...args)
   let soundOn = prefs.get('sound', false) === true
+  let chassisSize = prefs.get('chassisSize', 'standard') === 'wide' ? 'wide' : 'standard'
   let expanded = false
   let docked = prefs.get('docked', null)
   let hasBooted = prefs.get('skipBoot', false) === true
@@ -81,6 +82,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   let activeBubbleShare = null
   let activeRiskBubble = false
   let petBubbleTimer = null
+  const WIN_BOUNDS_KEY = 'desktop.windowBounds.v1'
+  let savedWinBounds = { ...(prefs.get(WIN_BOUNDS_KEY, {}) || {}) }
   const openWindows = new Map()
 
   const noteStore = createNotePadStore(win)
@@ -167,6 +170,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         <div class="h84-vents" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
         <span class="h84-model-tag">Macintosh 128K · Hello '84</span>
         <div class="h84-chassis-ctrls">
+          <button type="button" class="h84-hw-btn" data-hw="size" title="切换机壳尺寸">1×</button>
           <button type="button" class="h84-hw-btn" data-hw="mode" title="切换屏幕模式">CRT</button>
           <button type="button" class="h84-hw-btn" data-hw="sound" title="开关复古提示音"></button>
           <button type="button" class="h84-hw-btn" data-hw="collapse" title="收起为迷你待机态">—</button>
@@ -185,6 +189,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
               <button type="button" class="h84-btn-sm" data-observer-open hidden>!</button>
               <span class="h84-host-pill" data-host-pill>IDLE</span>
               <span class="h84-menu-clock" data-menu-clock>12:00</span>
+              <button type="button" class="h84-menu-item h84-menu-win-btn" data-menu="windows" data-align="right" title="已打开窗口" aria-label="已打开窗口">◫ 0</button>
             </div>
           </header>
           <div class="h84-dropdown" data-dropdown hidden></div>
@@ -245,6 +250,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   const mainLedEl = macWrap.querySelector('[data-main-led]')
   const hostPillEl = macWrap.querySelector('[data-host-pill]')
   const menuClockEl = macWrap.querySelector('[data-menu-clock]')
+  const winMenuBtn = macWrap.querySelector('[data-menu="windows"]')
+  const sizeHwBtn = macWrap.querySelector('[data-hw="size"]')
   const soundHwBtn = macWrap.querySelector('[data-hw="sound"]')
   const modeLabelEl = macWrap.querySelector('[data-mode-label]')
   const appleMenuBtn = macWrap.querySelector('[data-menu="apple"]')
@@ -415,6 +422,23 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (persist) prefs.set('sound', soundOn)
     soundHwBtn.replaceChildren(pixelIcon(doc, soundOn ? 'soundOn' : 'soundOff', 12))
     soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
+  }
+
+  function applyChassisSize(next, { persist = true } = {}) {
+    chassisSize = next === 'wide' ? 'wide' : 'standard'
+    if (persist) prefs.set('chassisSize', chassisSize)
+    stage.dataset.chassisSize = chassisSize
+    if (sizeHwBtn) {
+      sizeHwBtn.textContent = chassisSize === 'wide' ? 'WIDE' : '1×'
+      sizeHwBtn.title = lang === 'en'
+        ? (chassisSize === 'wide' ? 'Switch to standard chassis' : 'Switch to wide chassis')
+        : (chassisSize === 'wide' ? '切换为标准机壳' : '切换为宽屏机壳')
+    }
+    clampToViewport()
+    if (expanded) {
+      layoutDesktopIcons()
+      clampAllWindows()
+    }
   }
 
   function applyStaticLabels() {
@@ -609,12 +633,104 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   })
 
   // --- Window Manager ---
+  function getLayerBounds() {
+    const fallbackW = chassisSize === 'wide' ? 706 : 498
+    const fallbackH = chassisSize === 'wide' ? 493 : 373
+    return {
+      w: windowsLayerEl.clientWidth || fallbackW,
+      h: windowsLayerEl.clientHeight || fallbackH,
+    }
+  }
+
+  function clampWindowRect({ left, top, width, height }) {
+    const layer = getLayerBounds()
+    const maxW = Math.max(220, layer.w - 8)
+    const maxH = Math.max(170, layer.h - 8)
+    const w = Math.max(Math.min(220, maxW), Math.min(maxW, Math.round(Number(width) || 340)))
+    const h = Math.max(Math.min(170, maxH), Math.min(maxH, Math.round(Number(height) || 260)))
+    const l = Math.max(2, Math.min(Math.max(2, layer.w - w - 4), Math.round(Number.isFinite(left) ? left : 12)))
+    const t = Math.max(2, Math.min(Math.max(2, layer.h - h - 4), Math.round(Number.isFinite(top) ? top : 12)))
+    return { left: l, top: t, width: w, height: h }
+  }
+
+  function applyWindowRect(winEl, rect) {
+    winEl.style.left = `${rect.left}px`
+    winEl.style.top = `${rect.top}px`
+    winEl.style.width = `${rect.width}px`
+    winEl.style.height = `${rect.height}px`
+  }
+
+  function saveWindowBounds(appId, winEl) {
+    if (!appId || !winEl) return
+    if (winEl.classList.contains('is-maximized') || winEl.classList.contains('is-shaded')) return
+    const left = parseFloat(winEl.style.left)
+    const top = parseFloat(winEl.style.top)
+    const width = parseFloat(winEl.style.width)
+    const height = parseFloat(winEl.style.height)
+    if (![left, top, width, height].every(Number.isFinite)) return
+    savedWinBounds = { ...savedWinBounds, [appId]: { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) } }
+    prefs.set(WIN_BOUNDS_KEY, savedWinBounds)
+  }
+
+  function clampAllWindows() {
+    const layer = getLayerBounds()
+    for (const entry of openWindows.values()) {
+      const el = entry.el
+      if (el.classList.contains('is-maximized')) {
+        applyWindowRect(el, { left: 2, top: 2, width: Math.max(220, layer.w - 4), height: Math.max(170, layer.h - 4) })
+      } else {
+        applyWindowRect(el, clampWindowRect({
+          left: parseFloat(el.style.left),
+          top: parseFloat(el.style.top),
+          width: parseFloat(el.style.width) || el.offsetWidth,
+          height: parseFloat(el.style.height) || el.offsetHeight,
+        }))
+      }
+    }
+  }
+
+  function updateWindowsMenuButton() {
+    if (!winMenuBtn) return
+    const count = openWindows.size
+    winMenuBtn.textContent = `◫ ${count}`
+    winMenuBtn.title = lang === 'en' ? `Open windows (${count})` : `已打开窗口（${count}）`
+    winMenuBtn.setAttribute('aria-label', winMenuBtn.title)
+  }
+
+  function normalizeWindowZ() {
+    const wins = [...windowsLayerEl.querySelectorAll('.h84-win')]
+      .sort((a, b) => (parseInt(a.style.zIndex, 10) || 0) - (parseInt(b.style.zIndex, 10) || 0))
+    let z = 10
+    for (const el of wins) {
+      el.style.zIndex = String(z++)
+    }
+    zCounter = z
+  }
+
   function focusWindow(winEl) {
+    if (zCounter >= 150) normalizeWindowZ()
     zCounter += 1
     winEl.style.zIndex = String(zCounter)
     for (const el of windowsLayerEl.querySelectorAll('.h84-win')) {
       el.classList.toggle('is-focused', el === winEl)
     }
+    updateWindowsMenuButton()
+  }
+
+  function focusTopRemainingWindow() {
+    const remaining = [...windowsLayerEl.querySelectorAll('.h84-win')]
+      .sort((a, b) => (parseInt(a.style.zIndex, 10) || 0) - (parseInt(b.style.zIndex, 10) || 0))
+    if (remaining.length) focusWindow(remaining.at(-1))
+    else updateWindowsMenuButton()
+  }
+
+  function cycleWindowFocus() {
+    const wins = [...windowsLayerEl.querySelectorAll('.h84-win')]
+    if (wins.length < 2) return
+    const curIdx = wins.findIndex(el => el.classList.contains('is-focused'))
+    const nextEl = wins[(curIdx + 1) % wins.length]
+    nextEl.classList.remove('is-shaded')
+    focusWindow(nextEl)
   }
 
   function createWindowShell({ appId, title, width, height, instance }) {
@@ -623,10 +739,35 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     winEl.className = 'h84-win'
     winEl.dataset.app = appId
     const offset = (openWindows.size % 5) * 16
-    winEl.style.width = `${width}px`
-    winEl.style.height = `${height}px`
-    winEl.style.left = `${12 + offset}px`
-    winEl.style.top = `${12 + offset}px`
+    const saved = savedWinBounds[appId]
+    const initialRect = clampWindowRect(
+      saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)
+        ? saved
+        : { left: 12 + offset, top: 12 + offset, width, height }
+    )
+    applyWindowRect(winEl, initialRect)
+
+    let restoreRect = null
+    const toggleMaximize = () => {
+      focusWindow(winEl)
+      if (winEl.classList.contains('is-maximized')) {
+        winEl.classList.remove('is-maximized')
+        const target = clampWindowRect(restoreRect || initialRect)
+        applyWindowRect(winEl, target)
+        restoreRect = null
+      } else {
+        restoreRect = {
+          left: parseFloat(winEl.style.left) || initialRect.left,
+          top: parseFloat(winEl.style.top) || initialRect.top,
+          width: parseFloat(winEl.style.width) || winEl.offsetWidth || initialRect.width,
+          height: parseFloat(winEl.style.height) || winEl.offsetHeight || initialRect.height,
+        }
+        winEl.classList.remove('is-shaded')
+        winEl.classList.add('is-maximized')
+        const layer = getLayerBounds()
+        applyWindowRect(winEl, { left: 2, top: 2, width: Math.max(220, layer.w - 4), height: Math.max(170, layer.h - 4) })
+      }
+    }
 
     const bar = doc.createElement('header')
     bar.className = 'h84-win-bar'
@@ -634,11 +775,16 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     closeBtn.type = 'button'
     closeBtn.className = 'h84-win-close'
     closeBtn.setAttribute('aria-label', `关闭 ${title}`)
-    closeBtn.title = '关闭'
+    closeBtn.title = lang === 'en' ? 'Close' : '关闭'
     const titleEl = doc.createElement('span')
     titleEl.className = 'h84-win-title'
     titleEl.textContent = title
-    bar.append(closeBtn, titleEl)
+    const zoomBtn = doc.createElement('button')
+    zoomBtn.type = 'button'
+    zoomBtn.className = 'h84-win-zoom'
+    zoomBtn.setAttribute('aria-label', lang === 'en' ? `Zoom ${title}` : `最大化/还原 ${title}`)
+    zoomBtn.title = lang === 'en' ? 'Zoom window' : '最大化 / 还原'
+    bar.append(closeBtn, titleEl, zoomBtn)
 
     const body = doc.createElement('div')
     body.className = 'h84-win-body'
@@ -651,7 +797,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
 
     winEl.append(bar, body, resizeHandle)
     windowsLayerEl.append(winEl)
-    openWindows.set(appId, { el: winEl, titleEl, api: instance, destroy: instance?.destroy })
+    openWindows.set(appId, { el: winEl, titleEl, api: instance, destroy: instance?.destroy, toggleMaximize })
     focusWindow(winEl)
 
     winEl.addEventListener('pointerdown', () => focusWindow(winEl))
@@ -660,33 +806,54 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       sound.click(win)
       closeApp(appId)
     })
+    zoomBtn.addEventListener('click', e => {
+      e.stopPropagation()
+      sound.click(win)
+      toggleMaximize()
+    })
 
     bar.addEventListener('dblclick', e => {
-      if (e.target.closest('.h84-win-close')) return
+      if (e.target.closest('.h84-win-close, .h84-win-zoom')) return
       sound.click(win)
       winEl.classList.toggle('is-shaded')
     })
 
     bar.addEventListener('pointerdown', e => {
-      if (e.target.closest('.h84-win-close')) return
+      if (e.target.closest('.h84-win-close, .h84-win-zoom')) return
+      if (winEl.classList.contains('is-maximized')) {
+        winEl.classList.remove('is-maximized')
+        const target = clampWindowRect(restoreRect || initialRect)
+        const layerRect = windowsLayerEl.getBoundingClientRect()
+        const relX = e.clientX - layerRect.left
+        target.left = Math.max(2, Math.min(getLayerBounds().w - target.width - 4, Math.round(relX - target.width / 2)))
+        target.top = 2
+        applyWindowRect(winEl, target)
+        restoreRect = null
+      }
       const startX = e.clientX
       const startY = e.clientY
-      const origL = winEl.offsetLeft
-      const origT = winEl.offsetTop
+      const origL = parseFloat(winEl.style.left) || winEl.offsetLeft
+      const origT = parseFloat(winEl.style.top) || winEl.offsetTop
       winEl.classList.add('is-dragging')
+      windowsLayerEl.classList.add('is-window-busy')
       const onMove = ev => {
-        const nextL = Math.max(0, Math.min(windowsLayerEl.clientWidth - 90, origL + ev.clientX - startX))
-        const nextT = Math.max(0, Math.min(windowsLayerEl.clientHeight - 36, origT + ev.clientY - startY))
+        const layer = getLayerBounds()
+        const nextL = Math.max(0, Math.min(Math.max(0, layer.w - 90), origL + ev.clientX - startX))
+        const nextT = Math.max(0, Math.min(Math.max(0, layer.h - 36), origT + ev.clientY - startY))
         winEl.style.left = `${nextL}px`
         winEl.style.top = `${nextT}px`
       }
       const onUp = () => {
         winEl.classList.remove('is-dragging')
+        windowsLayerEl.classList.remove('is-window-busy')
         win.removeEventListener('pointermove', onMove)
         win.removeEventListener('pointerup', onUp)
+        win.removeEventListener('pointercancel', onUp)
+        saveWindowBounds(appId, winEl)
       }
       win.addEventListener('pointermove', onMove)
       win.addEventListener('pointerup', onUp)
+      win.addEventListener('pointercancel', onUp)
     })
 
     resizeHandle.addEventListener('pointerdown', e => {
@@ -697,9 +864,13 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       const startY = e.clientY
       const origW = parseFloat(winEl.style.width) || winEl.offsetWidth || width
       const origH = parseFloat(winEl.style.height) || winEl.offsetHeight || height
-      const maxW = Math.max(240, (windowsLayerEl.clientWidth || 436) - winEl.offsetLeft - 4)
-      const maxH = Math.max(180, (windowsLayerEl.clientHeight || 360) - winEl.offsetTop - 4)
+      const layer = getLayerBounds()
+      const origL = parseFloat(winEl.style.left) || winEl.offsetLeft
+      const origT = parseFloat(winEl.style.top) || winEl.offsetTop
+      const maxW = Math.max(220, layer.w - origL - 4)
+      const maxH = Math.max(170, layer.h - origT - 4)
       winEl.classList.add('is-resizing')
+      windowsLayerEl.classList.add('is-window-busy')
       const onMove = ev => {
         const nextW = Math.max(220, Math.min(maxW, Math.round(origW + ev.clientX - startX)))
         const nextH = Math.max(170, Math.min(maxH, Math.round(origH + ev.clientY - startY)))
@@ -708,11 +879,15 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       }
       const onUp = () => {
         winEl.classList.remove('is-resizing')
+        windowsLayerEl.classList.remove('is-window-busy')
         win.removeEventListener('pointermove', onMove)
         win.removeEventListener('pointerup', onUp)
+        win.removeEventListener('pointercancel', onUp)
+        saveWindowBounds(appId, winEl)
       }
       win.addEventListener('pointermove', onMove)
       win.addEventListener('pointerup', onUp)
+      win.addEventListener('pointercancel', onUp)
     })
 
     return { winEl, titleEl }
@@ -722,6 +897,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (openWindows.has(appId)) {
       const existing = openWindows.get(appId)
       existing.el.hidden = false
+      existing.el.classList.remove('is-shaded')
       focusWindow(existing.el)
       if (appOpts?.launchFile) existing.api?.openFile?.(appOpts.launchFile)
       return true
@@ -736,7 +912,15 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       bridge,
       getScreenMode: () => screenMode,
       launchFile: appOpts?.launchFile || null,
-      onTitleChange: nextTitle => { if (titleElRef) titleElRef.textContent = nextTitle },
+      onTitleChange: nextTitle => {
+        if (titleElRef) titleElRef.textContent = nextTitle
+        updateWindowsMenuButton()
+      },
+      onFocus: () => {
+        const entry = openWindows.get(pkg.manifest.id)
+        if (entry) focusWindow(entry.el)
+        closeDropdown()
+      },
       notify,
       fetchImpl,
     })
@@ -803,6 +987,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (openWindows.has(appId)) {
       const existing = openWindows.get(appId)
       existing.el.hidden = false
+      existing.el.classList.remove('is-shaded')
       focusWindow(existing.el)
       if (appId === 'settings' && appOpts?.tab) {
         existing.api?.selectTab?.(appOpts.tab)
@@ -848,9 +1033,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   function closeApp(appId) {
     const entry = openWindows.get(appId)
     if (!entry) return
+    const wasFocused = entry.el.classList.contains('is-focused')
     entry.destroy?.()
     entry.el.remove()
     openWindows.delete(appId)
+    if (wasFocused) focusTopRemainingWindow()
+    else updateWindowsMenuButton()
   }
 
   // --- Desktop Icons (Free-positioned + Classic Right-to-Left Multi-Column Layout + Dragging) ---
@@ -1339,14 +1527,63 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       { sep: true },
       {
         label: lang === 'en' ? 'Close All Windows' : '关闭全部窗口',
-        kbd: '⌘W',
         run: () => { for (const id of [...openWindows.keys()]) closeApp(id) },
       },
     ],
-    view: () => SCREEN_MODES.map(m => ({
-      label: `${screenMode === m.id ? '✓ ' : '  '}${m.label}`,
-      run: () => { applyScreenMode(m.id); notify(`屏幕模式：${m.label}`) },
-    })),
+    view: () => [
+      ...SCREEN_MODES.map(m => ({
+        label: `${screenMode === m.id ? '✓ ' : '  '}${m.label}`,
+        run: () => { applyScreenMode(m.id); notify(`屏幕模式：${m.label}`) },
+      })),
+      { sep: true },
+      {
+        label: `${chassisSize === 'standard' ? '✓ ' : '  '}${lang === 'en' ? 'Standard Chassis (1×)' : '标准机壳 (1×)'}`,
+        run: () => applyChassisSize('standard'),
+      },
+      {
+        label: `${chassisSize === 'wide' ? '✓ ' : '  '}${lang === 'en' ? 'Wide Chassis (WIDE)' : '宽屏机壳 (WIDE)'}`,
+        run: () => applyChassisSize('wide'),
+      },
+    ],
+    windows: () => {
+      const items = []
+      if (!openWindows.size) {
+        items.push({ label: lang === 'en' ? '(No open windows)' : '（暂无打开的窗口）', disabled: true })
+      } else {
+        for (const [id, entry] of openWindows.entries()) {
+          const isFocused = entry.el.classList.contains('is-focused')
+          const isShaded = entry.el.classList.contains('is-shaded')
+          const name = entry.titleEl?.textContent || id
+          items.push({
+            label: `${isFocused ? '✓ ' : '  '}${name}${isShaded ? ' [—]' : ''}`,
+            run: () => {
+              entry.el.hidden = false
+              entry.el.classList.remove('is-shaded')
+              focusWindow(entry.el)
+            },
+          })
+        }
+        items.push({ sep: true })
+        items.push({
+          label: lang === 'en' ? 'Next Window' : '切换下一个窗口',
+          kbd: 'Alt+`',
+          run: () => cycleWindowFocus(),
+        })
+        items.push({
+          label: lang === 'en' ? 'Shade All' : '全部折叠',
+          run: () => { for (const entry of openWindows.values()) entry.el.classList.add('is-shaded') },
+        })
+        items.push({
+          label: lang === 'en' ? 'Unshade All' : '全部展开',
+          run: () => { for (const entry of openWindows.values()) entry.el.classList.remove('is-shaded') },
+        })
+        items.push({
+          label: lang === 'en' ? 'Close All Windows' : '关闭全部窗口',
+          run: () => { for (const id of [...openWindows.keys()]) closeApp(id) },
+        })
+      }
+      return items
+    },
     special: () => [
       { label: lang === 'en' ? 'Clean Up Desktop' : '整理桌面图标', run: () => cleanUpDesktopIcons() },
       { label: tr('menuThink'), run: () => { openApp('innerlife'); triggerInnerLifeTick('menu') } },
@@ -1396,10 +1633,20 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         kbd.textContent = opt.kbd
         b.append(kbd)
       }
-      b.addEventListener('click', () => { closeDropdown(); opt.run() })
+      if (opt.disabled) {
+        b.disabled = true
+      } else {
+        b.addEventListener('click', () => { closeDropdown(); opt.run() })
+      }
       dropdownEl.append(b)
     }
-    dropdownEl.style.left = `${item.offsetLeft}px`
+    if (item.dataset.align === 'right') {
+      dropdownEl.style.left = 'auto'
+      dropdownEl.style.right = '2px'
+    } else {
+      dropdownEl.style.right = 'auto'
+      dropdownEl.style.left = `${item.offsetLeft}px`
+    }
     dropdownEl.hidden = false
   }
 
@@ -1429,6 +1676,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     const hw = btn.dataset.hw
     if (hw === 'collapse') setExpanded(false)
     else if (hw === 'sound') applySound(!soundOn)
+    else if (hw === 'size') applyChassisSize(chassisSize === 'wide' ? 'standard' : 'wide')
     else if (hw === 'mode') {
       const idx = SCREEN_MODES.findIndex(m => m.id === screenMode)
       const next = SCREEN_MODES[(idx + 1) % SCREEN_MODES.length]
@@ -1484,13 +1732,14 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       const curL = parseFloat(macWrap.style.left)
       const curT = parseFloat(macWrap.style.top)
       if (Number.isFinite(curL) && Number.isFinite(curT)) {
-        const w = macWrap.offsetWidth || 552
+        const w = macWrap.offsetWidth || (chassisSize === 'wide' ? 760 : 552)
         const nextL = Math.max(8, Math.min(Math.max(8, vw - w - 8), curL))
         const nextT = Math.max(8, Math.min(Math.max(8, vh - 60), curT))
         macWrap.style.left = `${nextL}px`
         macWrap.style.top = `${nextT}px`
       }
     }
+    if (expanded) clampAllWindows()
     if (!bubbleEl.hidden) positionBubble()
   }
   win.addEventListener('resize', clampToViewport)
@@ -1565,6 +1814,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       setExpanded(!expanded)
       return
     }
+    if (expanded && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')) {
+      e.preventDefault()
+      sound.click(win)
+      cycleWindowFocus()
+      return
+    }
     if (e.key === 'Escape') {
       if (!ctxMenuEl.hidden) {
         closeCtxMenu()
@@ -1582,8 +1837,6 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       const focusedWin = windowsLayerEl.querySelector('.h84-win.is-focused')
       if (focusedWin?.dataset?.app) {
         closeApp(focusedWin.dataset.app)
-        const remaining = [...windowsLayerEl.querySelectorAll('.h84-win')]
-        if (remaining.length) focusWindow(remaining.at(-1))
         return
       }
       setExpanded(false)
@@ -1667,6 +1920,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   // --- Init ---
   applyScreenMode(screenMode, { persist: false })
   applySound(soundOn, { persist: false })
+  applyChassisSize(chassisSize, { persist: false })
+  updateWindowsMenuButton()
   applyStaticLabels()
   applyDocked(docked)
   clampToViewport()
@@ -1677,6 +1932,8 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       applyScreenMode(val, { persist: false })
     } else if (key === 'sound' && typeof val === 'boolean' && val !== soundOn) {
       applySound(val, { persist: false })
+    } else if (key === 'chassisSize' && (val === 'wide' || val === 'standard') && val !== chassisSize) {
+      applyChassisSize(val, { persist: false })
     } else if (key === 'lang' && val && normalizeLang(val) !== lang) {
       applyLang(val, { persist: false })
     }
