@@ -944,6 +944,84 @@ export function hasPixelIcon(name) {
   return Object.prototype.hasOwnProperty.call(PIXEL_GRIDS_32, name)
 }
 
+const SAFE_SVG_TAGS = new Set([
+  'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+])
+const SAFE_SVG_ATTRS = new Set([
+  'viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin',
+  'fill-rule', 'clip-rule', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r',
+  'x1', 'y1', 'x2', 'y2', 'points', 'transform', 'opacity', 'shape-rendering',
+  'width', 'height',
+])
+const PNG_DATA_URL_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/
+const UNSAFE_ATTR_VAL_RE = /(url\s*\(|javascript:|expression\s*\(|<|>)/i
+
+function sanitizeCustomSvg(doc, raw, size) {
+  const Parser = doc.defaultView?.DOMParser || globalThis.DOMParser
+  if (typeof Parser !== 'function') return null
+  try {
+    const parsed = new Parser().parseFromString(raw, 'image/svg+xml')
+    if (!parsed || parsed.querySelector('parsererror')) return null
+    const root = parsed.documentElement
+    if (!root || String(root.localName || root.tagName || '').toLowerCase() !== 'svg') return null
+
+    let nodeCount = 0
+    const cloneSafe = (node, depth, isRoot) => {
+      if (depth > 16 || ++nodeCount > 256) return null
+      const tag = String(node.localName || node.tagName || '').toLowerCase()
+      if (!SAFE_SVG_TAGS.has(tag)) return null
+      const out = doc.createElementNS(SVG_NS, tag)
+      for (const attr of [...(node.attributes || [])]) {
+        const name = attr.name
+        if (!SAFE_SVG_ATTRS.has(name)) continue
+        if (isRoot && (name === 'width' || name === 'height')) continue
+        const val = String(attr.value || '')
+        if (val.length > 4096 || UNSAFE_ATTR_VAL_RE.test(val)) continue
+        out.setAttribute(name, val)
+      }
+      for (const child of [...(node.children || [])]) {
+        const safeChild = cloneSafe(child, depth + 1, false)
+        if (safeChild) out.append(safeChild)
+      }
+      return out
+    }
+
+    const svg = cloneSafe(root, 0, true)
+    if (!svg) return null
+    if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', '0 0 32 32')
+    svg.setAttribute('width', String(size))
+    svg.setAttribute('height', String(size))
+    svg.setAttribute('aria-hidden', 'true')
+    svg.classList.add('h84-icon', 'h84-icon-custom')
+    return svg
+  } catch {
+    return null
+  }
+}
+
+export function renderAppIcon(doc, icon, size = 32) {
+  if (typeof icon === 'string') {
+    const raw = icon.trim()
+    if (hasPixelIcon(raw)) return pixelIcon(doc, raw, size)
+    if (raw.length <= 8192 && PNG_DATA_URL_RE.test(raw)) {
+      const img = doc.createElement('img')
+      img.src = raw
+      img.width = size
+      img.height = size
+      img.alt = ''
+      img.setAttribute('aria-hidden', 'true')
+      img.className = 'h84-icon h84-icon-custom'
+      img.style.cssText = 'image-rendering:pixelated;object-fit:contain;display:block;'
+      return img
+    }
+    if (raw.length <= 8192 && raw.startsWith('<svg')) {
+      const svg = sanitizeCustomSvg(doc, raw, size)
+      if (svg) return svg
+    }
+  }
+  return pixelIcon(doc, 'floppy', size)
+}
+
 export function pixelIcon(doc, name, size = 32) {
   const svg = doc.createElementNS(SVG_NS, 'svg')
   const isSmall16 = Object.prototype.hasOwnProperty.call(ICONS_16, name)

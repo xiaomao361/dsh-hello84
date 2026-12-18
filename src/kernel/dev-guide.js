@@ -43,7 +43,7 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 ### \`manifest\` 字段说明
 - \`id\`：2~32 位小写字母/数字/连字符（不可与内置 ROM 应用重名）
 - \`name\`：桌面图标与窗口标题
-- \`icon\`：可选内置 32×32 像素图标名（\`floppy\` / \`browser\` / \`devkit\` / \`calculator\` / \`macpaint\` / \`minesweeper\` / \`folder\` / \`doc\` / \`gear\` / \`alarm\` / \`notepad\` / \`scrapbook\` / \`terminal\`）
+- \`icon\`：可选内置 32×32 像素图标名（\`floppy\` / \`browser\` / \`devkit\` / \`calculator\` / \`macpaint\` / \`minesweeper\` / \`folder\` / \`doc\` / \`gear\` / \`alarm\` / \`notepad\` / \`scrapbook\` / \`terminal\`），或 ≤ 8 KB 的自定义内联 32×32 \`<svg>...</svg>\`（白名单清洗，禁脚本/事件/外链）与 \`data:image/png;base64,...\`
 - \`permissions\`：按需声明权限白名单：
   - \`ui\`：系统提示、蜂鸣音、改窗口标题（默认授予）
   - \`fs:home\`：读写 \`/home/...\`（注意：应用私有目录 \`/home/data/<app-id>/...\` 无需声明即可读写）
@@ -56,7 +56,7 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 
 ## 3. \`window.H84\` Syscall SDK 速查（全部返回 Promise）
 
-- \`H84.fs.read(path)\` / \`H84.fs.write(path, text)\` / \`H84.fs.list(dir)\` / \`H84.fs.rm(path)\`
+- \`H84.fs.read(path)\` / \`H84.fs.write(path, text)\` / \`H84.fs.readBytes(path)\` / \`H84.fs.writeBytes(path, bytes)\` / \`H84.fs.list(dir)\` / \`H84.fs.mkdir(dir)\` / \`H84.fs.move(src, dst)\` / \`H84.fs.exists(path)\` / \`H84.fs.stat(path)\` / \`H84.fs.rm(path)\`
 - \`H84.ai.complete(prompt, { system, maxTokens })\`
 - \`H84.net.fetch(url, { timeoutMs, maxChars })\`
 - \`H84.host.getChat(limit)\` / \`H84.host.fillDraft(text, replace)\`

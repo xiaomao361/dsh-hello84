@@ -83,7 +83,21 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
     fs: Object.freeze({
       read: (path) => call('fs.read', { path }),
       write: (path, content) => call('fs.write', { path, content }),
+      readBytes: async (path) => {
+        const res = await call('fs.readBytes', { path });
+        return res instanceof Uint8Array ? res : new Uint8Array(res || []);
+      },
+      writeBytes: (path, bytes) => {
+        const data = bytes instanceof Uint8Array
+          ? bytes
+          : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes || [])));
+        return call('fs.writeBytes', { path, bytes: data });
+      },
       list: (path) => call('fs.list', { path: path || '/home' }),
+      mkdir: (path) => call('fs.mkdir', { path }),
+      move: (src, dst) => call('fs.move', { src, dst }),
+      exists: (path) => call('fs.exists', { path }),
+      stat: (path) => call('fs.stat', { path }),
       rm: (path) => call('fs.rm', { path }),
     }),
     ai: Object.freeze({
@@ -169,6 +183,53 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
         if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
         await kernel.vfs.writeText(p, String(args.content ?? ''))
         return true
+      }
+
+      case 'fs.readBytes': {
+        const p = normalizeVfsPath(args.path)
+        if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
+        return kernel.vfs.readBytes(p)
+      }
+
+      case 'fs.writeBytes': {
+        const p = normalizeVfsPath(args.path)
+        if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
+        const raw = args.bytes
+        let data
+        if (raw instanceof Uint8Array) data = raw
+        else if (raw instanceof ArrayBuffer) data = new Uint8Array(raw)
+        else if (ArrayBuffer.isView(raw)) data = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+        else if (Array.isArray(raw)) data = new Uint8Array(raw)
+        else throw new TypeError('fs.writeBytes requires Uint8Array, ArrayBuffer, or byte array')
+        await kernel.vfs.writeBytes(p, data)
+        return true
+      }
+
+      case 'fs.mkdir': {
+        const p = normalizeVfsPath(args.path)
+        if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
+        await kernel.vfs.ensureDir(p)
+        return true
+      }
+
+      case 'fs.move': {
+        const src = normalizeVfsPath(args.src)
+        const dst = normalizeVfsPath(args.dst)
+        if (!isPathAllowedForApp(appId, perms, src)) throw new Error(`FS permission denied for ${src}`)
+        if (!isPathAllowedForApp(appId, perms, dst)) throw new Error(`FS permission denied for ${dst}`)
+        return kernel.vfs.move(src, dst)
+      }
+
+      case 'fs.exists': {
+        const p = normalizeVfsPath(args.path)
+        if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
+        return kernel.vfs.exists(p)
+      }
+
+      case 'fs.stat': {
+        const p = normalizeVfsPath(args.path)
+        if (!isPathAllowedForApp(appId, perms, p)) throw new Error(`FS permission denied for ${p}`)
+        return kernel.vfs.stat(p)
       }
 
       case 'fs.list': {
@@ -318,7 +379,7 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
   }
 }
 
-export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, onFocus, notify, fetchImpl }) {
+export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, onFocus, onAskAiFix, notify, fetchImpl }) {
   const wrap = doc.createElement('div')
   wrap.className = 'h84-sandbox-wrap'
   wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;'
@@ -326,7 +387,51 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
   const errBar = doc.createElement('div')
   errBar.className = 'h84-sandbox-err'
   errBar.hidden = true
-  errBar.style.cssText = 'padding:4px 6px;font-size:11px;border-bottom:1px solid currentColor;background:#111;color:#fff;'
+  errBar.style.cssText = 'display:none;align-items:center;gap:4px;padding:3px 6px;font-size:11px;border-bottom:1px solid currentColor;background:#111;color:#fff;'
+  const errText = doc.createElement('span')
+  errText.className = 'h84-sandbox-err-text'
+  errText.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+  const errBtnCss = 'border:1px solid #fff;background:#111;color:#fff;font:inherit;font-size:10px;padding:0 5px;height:18px;cursor:pointer;flex-shrink:0;'
+  const reloadBtn = doc.createElement('button')
+  reloadBtn.type = 'button'
+  reloadBtn.dataset.errAct = 'reload'
+  reloadBtn.textContent = '重载'
+  reloadBtn.title = '重新加载应用'
+  reloadBtn.style.cssText = errBtnCss
+  const copyBtn = doc.createElement('button')
+  copyBtn.type = 'button'
+  copyBtn.dataset.errAct = 'copy'
+  copyBtn.textContent = '复制'
+  copyBtn.title = '复制错误信息'
+  copyBtn.style.cssText = errBtnCss
+  errBar.append(errText, reloadBtn, copyBtn)
+  if (typeof onAskAiFix === 'function') {
+    const fixBtn = doc.createElement('button')
+    fixBtn.type = 'button'
+    fixBtn.dataset.errAct = 'fix'
+    fixBtn.textContent = 'AI 修'
+    fixBtn.title = '交给 Mini DSH 读取源码并修复'
+    fixBtn.style.cssText = errBtnCss + 'background:#fff;color:#111;font-weight:700;'
+    fixBtn.addEventListener('click', () => {
+      try { onAskAiFix(lastErrorText, currentPkg.manifest) } catch {}
+    })
+    errBar.append(fixBtn)
+  }
+
+  let lastErrorText = ''
+  reloadBtn.addEventListener('click', () => {
+    loadIframe()
+    notify?.(`已重载 ${currentPkg.manifest.name}`)
+  })
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await win?.navigator?.clipboard?.writeText?.(lastErrorText)
+      copyBtn.textContent = '已复制'
+      setTimeout(() => { copyBtn.textContent = '复制' }, 1200)
+    } catch {
+      notify?.(lastErrorText)
+    }
+  })
 
   const iframe = doc.createElement('iframe')
   iframe.className = 'h84-sandbox-frame'
@@ -351,8 +456,12 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
   })
 
   function loadIframe() {
+    lastErrorText = ''
     errBar.hidden = true
-    errBar.textContent = ''
+    errBar.style.display = 'none'
+    errText.textContent = ''
+    errText.title = ''
+    kernel.apps.clearError?.(currentPkg.manifest.id)
     nonce = makeNonce()
     iframe.srcdoc = buildSandboxedSrcdoc({
       html: currentPkg.html,
@@ -374,9 +483,12 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
 
     if (msg.type === 'error') {
       const text = String(msg.message || 'App runtime error')
+      lastErrorText = text
       kernel.apps.recordError(currentPkg.manifest.id, text)
-      errBar.textContent = `ERR: ${text}`
+      errText.textContent = `ERR: ${text}`
+      errText.title = text
       errBar.hidden = false
+      errBar.style.display = 'flex'
       return
     }
 

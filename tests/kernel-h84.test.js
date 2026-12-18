@@ -4,7 +4,8 @@ import { JSDOM } from 'jsdom'
 import { createHello84Kernel } from '../src/kernel/index.js'
 import { normalizeVfsPath } from '../src/kernel/vfs.js'
 import { buildStarterAppHtml, validateH84Manifest } from '../src/kernel/apps.js'
-import { buildSandboxedSrcdoc, createSyscallDispatcher, isPathAllowedForApp } from '../src/kernel/runtime.js'
+import { buildSandboxedSrcdoc, createSyscallDispatcher, isPathAllowedForApp, renderH84SandboxApp } from '../src/kernel/runtime.js'
+import { renderAppIcon } from '../src/icons.js'
 import { createHostBridge } from '../src/host-bridge.js'
 import { mountHello84 } from '../src/desktop.js'
 import { createTerminalEngine } from '../src/apps/terminal.js'
@@ -217,6 +218,121 @@ test('Desktop UI: wide chassis toggle, window clamp, zoom box, switcher menu, dr
     assert.match(winMenuBtn.textContent, /1/)
   } finally {
     widget.destroy()
+    dom.window.close()
+  }
+})
+
+test('MiniOS kernel: VFS stat, RESERVED_IDS, extended H84.fs syscalls, custom icon sanitizer, and error bar recovery', async () => {
+  // 1. RESERVED_IDS blocks active ROM IDs
+  for (const id of ['finder', 'store', 'softdisk', 'mini-dsh', 'terminal']) {
+    assert.equal(validateH84Manifest({ id, name: 'Test' }).ok, false, `Expected ${id} to be reserved`)
+  }
+
+  // 2. VFS stat + extended H84.fs syscalls (readBytes/writeBytes/mkdir/move/exists/stat)
+  const kernel = createHello84Kernel({})
+  assert.equal(await kernel.vfs.stat('/home/missing'), null)
+  const homeStat = await kernel.vfs.stat('/home')
+  assert.deepEqual(homeStat, { kind: 'directory', size: 0 })
+
+  const dispatch = createSyscallDispatcher({
+    win: {},
+    manifest: { id: 'binapp', name: 'BinApp', version: '1.0.0', permissions: ['ui'] },
+    kernel,
+  })
+  await dispatch('fs.mkdir', { path: '/home/data/binapp/sub' })
+  assert.equal(await dispatch('fs.exists', { path: '/home/data/binapp/sub' }), true)
+  await dispatch('fs.writeBytes', { path: '/home/data/binapp/sub/a.bin', bytes: [0, 1, 2, 255] })
+  const st = await dispatch('fs.stat', { path: '/home/data/binapp/sub/a.bin' })
+  assert.deepEqual(st, { kind: 'file', size: 4 })
+  const bytes = await dispatch('fs.readBytes', { path: '/home/data/binapp/sub/a.bin' })
+  assert.deepEqual([...bytes], [0, 1, 2, 255])
+  await dispatch('fs.move', { src: '/home/data/binapp/sub/a.bin', dst: '/home/data/binapp/b.bin' })
+  assert.equal(await dispatch('fs.exists', { path: '/home/data/binapp/b.bin' }), true)
+  assert.equal(await dispatch('fs.exists', { path: '/home/data/binapp/sub/a.bin' }), false)
+  // Cross-boundary move rejected without fs:home
+  await assert.rejects(
+    () => dispatch('fs.move', { src: '/home/data/binapp/b.bin', dst: '/home/escape.bin' }),
+    /FS permission denied/
+  )
+
+  // 3. renderAppIcon sanitizes inline SVG and handles PNG data URL / fallback
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://dsh.local/' })
+  const win = dom.window
+  const doc = win.document
+  try {
+    const dirtySvg = '<svg viewBox="0 0 16 16" onclick="alert(1)"><script>evil()</script><foreignObject>x</foreignObject><rect x="1" y="1" width="4" height="4" fill="currentColor" onload="bad()"/><path d="M0 0" fill="url(javascript:alert(1))"/></svg>'
+    const clean = renderAppIcon(doc, dirtySvg, 32)
+    assert.equal(clean.tagName.toLowerCase(), 'svg')
+    assert.equal(clean.getAttribute('width'), '32')
+    assert.equal(clean.getAttribute('onclick'), null)
+    assert.equal(clean.querySelector('script'), null)
+    assert.equal(clean.querySelector('foreignObject'), null)
+    const rect = clean.querySelector('rect')
+    assert.ok(rect)
+    assert.equal(rect.getAttribute('onload'), null)
+    assert.equal(clean.querySelector('path').getAttribute('fill'), null)
+
+    const png = renderAppIcon(doc, 'data:image/png;base64,iVBORw0KGgo=', 24)
+    assert.equal(png.tagName.toLowerCase(), 'img')
+    assert.equal(png.width, 24)
+
+    const fallback = renderAppIcon(doc, '<svg><not-closed', 32)
+    assert.equal(fallback.tagName.toLowerCase(), 'svg')
+    assert.equal(fallback.classList.contains('h84-icon-custom'), false)
+
+    // 4. Sandbox error bar recovery & onAskAiFix
+    let askedErr = ''
+    let focusedCount = 0
+    const sandbox = renderH84SandboxApp(doc, {
+      win,
+      pkg: {
+        manifest: { id: 'crash', name: 'Crash', version: '1.0.0', permissions: ['ui'] },
+        html: '<div>hi</div>',
+      },
+      kernel,
+      onFocus: () => { focusedCount++ },
+      onAskAiFix: (err) => { askedErr = err },
+    })
+    doc.body.append(sandbox.element)
+    const iframe = sandbox.element.querySelector('iframe.h84-sandbox-frame')
+    const nonceMatch = iframe.srcdoc.match(/const NONCE = "([^"]+)"/)
+    assert.ok(nonceMatch)
+    const nonce = nonceMatch[1]
+
+    // Forged nonce is ignored
+    win.dispatchEvent(new win.MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { __h84Nonce: 'wrong', type: 'error', message: 'forged' },
+    }))
+    const errBar = sandbox.element.querySelector('.h84-sandbox-err')
+    assert.equal(errBar.hidden, true)
+
+    // Valid focus message
+    win.dispatchEvent(new win.MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { __h84Nonce: nonce, type: 'focus' },
+    }))
+    assert.equal(focusedCount, 1)
+
+    // Valid error message shows bar with reload/copy/fix buttons
+    win.dispatchEvent(new win.MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { __h84Nonce: nonce, type: 'error', message: 'ReferenceError: boom' },
+    }))
+    assert.equal(errBar.hidden, false)
+    assert.match(errBar.querySelector('.h84-sandbox-err-text').textContent, /boom/)
+    errBar.querySelector('[data-err-act="fix"]').click()
+    assert.equal(askedErr, 'ReferenceError: boom')
+
+    // Reload clears error bar and rotates nonce
+    errBar.querySelector('[data-err-act="reload"]').click()
+    assert.equal(errBar.hidden, true)
+    assert.equal(kernel.apps.getLastError('crash'), null)
+    const nextNonceMatch = iframe.srcdoc.match(/const NONCE = "([^"]+)"/)
+    assert.notEqual(nextNonceMatch[1], nonce)
+
+    sandbox.destroy()
+  } finally {
     dom.window.close()
   }
 })

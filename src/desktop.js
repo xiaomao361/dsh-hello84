@@ -2,7 +2,7 @@ import packageInfo from '../package.json' with { type: 'json' }
 import { getPrefs } from './prefs.js'
 import { sound, ambient } from './sound.js'
 import { getLang, normalizeLang, setLang, t } from './i18n.js'
-import { pixelIcon, hasPixelIcon, helloBootSvg } from './icons.js'
+import { pixelIcon, renderAppIcon, helloBootSvg } from './icons.js'
 import { createNotePadStore, renderNotePad } from './apps/notepad.js'
 import { createAlarmStore, renderAlarmClock } from './apps/alarm.js'
 import { renderMiniDsh } from './apps/mini-dsh.js'
@@ -921,6 +921,13 @@ export function mountHello84(win, bridge, cssText, options = {}) {
         if (entry) focusWindow(entry.el)
         closeDropdown()
       },
+      onAskAiFix: (errMsg, manifest) => {
+        const id = manifest?.id || pkg.manifest.id
+        const prompt = lang === 'en'
+          ? `The .h84 app "${id}" crashed with runtime error:\n${errMsg}\n\nPlease call read_h84_app({ id: "${id}" }), diagnose the bug, and install the fixed version via install_h84_app.`
+          : `.h84 应用「${id}」运行时报错：\n${errMsg}\n\n请先调用 read_h84_app({ id: "${id}" }) 查看源码和 lastError，定位根因并用 install_h84_app 热修安装。`
+        openSidecarWithPrompt(prompt)
+      },
       notify,
       fetchImpl,
     })
@@ -1248,7 +1255,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       btn.title = app.description || `${app.name} (.h84)`
       const glyph = doc.createElement('span')
       glyph.className = 'h84-desk-glyph'
-      glyph.append(pixelIcon(doc, hasPixelIcon(app.icon) ? app.icon : 'floppy', 32))
+      glyph.append(renderAppIcon(doc, app.icon, 32))
       const label = doc.createElement('span')
       label.className = 'h84-desk-label'
       label.textContent = app.name

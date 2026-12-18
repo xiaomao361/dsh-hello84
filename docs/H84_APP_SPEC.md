@@ -36,7 +36,7 @@ Save as `<id>.h84.json` and drag directly onto the Hello '84 desktop to install:
 | `id` | Yes | 2–32 chars matching `/^[a-z0-9][a-z0-9-]{1,31}$/` (cannot collide with built-in ROM IDs) |
 | `name` | Yes | Display name shown under desktop icon and in window title bar |
 | `version` | No | Semver string (default `0.1.0`) |
-| `icon` | No | Built-in 32×32 pixel icon name (`floppy`, `browser`, `devkit`, `calculator`, `macpaint`, `minesweeper`, `folder`, `doc`, `gear`, `alarm`, `notepad`, `scrapbook`, `terminal`) |
+| `icon` | No | Built-in 32×32 pixel icon name (`floppy`, `browser`, `devkit`, `calculator`, `macpaint`, `minesweeper`, `folder`, `doc`, `gear`, `alarm`, `notepad`, `scrapbook`, `terminal`), or a ≤ 8 KB inline `<svg>...</svg>` (strictly sanitized, no scripts/events/external `url()`) or `data:image/png;base64,...` |
 | `permissions` | No | Subset of `["fs:home", "ai", "net", "host:read", "host:write", "proc", "ui"]` |
 | `width` / `height` | No | Initial window size in px (`220–540` × `180–460`) |
 
@@ -47,7 +47,13 @@ All methods return Promises and are permission-enforced by the host kernel:
 - **Filesystem (`fs:home` for `/home/...`; private `/home/data/<app-id>/...` always allowed)**
   - `H84.fs.read(path)` → `Promise<string>`
   - `H84.fs.write(path, content)` → `Promise<boolean>`
+  - `H84.fs.readBytes(path)` → `Promise<Uint8Array>`
+  - `H84.fs.writeBytes(path, bytes)` → `Promise<boolean>`
   - `H84.fs.list(dirPath)` → `Promise<Array<{ name, kind, size }>>`
+  - `H84.fs.mkdir(dirPath)` → `Promise<boolean>`
+  - `H84.fs.move(srcPath, dstPath)` → `Promise<boolean>`
+  - `H84.fs.exists(path)` → `Promise<boolean>`
+  - `H84.fs.stat(path)` → `Promise<{ kind: 'file' | 'directory', size: number } | null>`
   - `H84.fs.rm(path)` → `Promise<boolean>`
 - **System AI (`ai`)** — reuses the user's Control Panel model configuration
   - `H84.ai.complete(prompt, { system?, maxTokens? })` → `Promise<string>`

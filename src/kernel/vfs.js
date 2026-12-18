@@ -140,6 +140,15 @@ function createMemoryBackend(win) {
     async exists(absPath) {
       return Boolean(resolveNode(absPath, false))
     },
+    async stat(absPath) {
+      const node = resolveNode(absPath, false)
+      if (!node) return null
+      if (node.type === 'dir') return { kind: 'directory', size: 0 }
+      return {
+        kind: 'file',
+        size: node.bytes instanceof Uint8Array ? node.bytes.byteLength : String(node.content || '').length,
+      }
+    },
   }
 }
 
@@ -229,6 +238,24 @@ function createOpfsBackend(rootDirHandle) {
         return true
       } catch {
         return false
+      }
+    },
+    async stat(absPath) {
+      const segs = splitSegments(absPath)
+      if (!segs.length) return { kind: 'directory', size: 0 }
+      const name = segs.pop()
+      try {
+        const dir = await getDirHandle(segs, false)
+        try {
+          const fh = await dir.getFileHandle(name, { create: false })
+          const file = await fh.getFile()
+          return { kind: 'file', size: file.size }
+        } catch {
+          await dir.getDirectoryHandle(name, { create: false })
+          return { kind: 'directory', size: 0 }
+        }
+      } catch {
+        return null
       }
     },
     async exists(absPath) {
@@ -358,17 +385,10 @@ export function createKernelVfs(win = globalThis.window) {
       if (src === dst) return true
       if (src === '/' || dst === '/') throw new Error('Cannot move root directory')
       if (dst.startsWith(src + '/')) throw new Error('Cannot move a folder into itself')
-      if (!(await b.exists(src))) throw new Error(`ENOENT: ${src}`)
+      const info = await b.stat(src)
+      if (!info) throw new Error(`ENOENT: ${src}`)
 
-      // Determine whether src is a file or directory
-      let isDir = false
-      try {
-        await b.readBytes(src)
-      } catch {
-        isDir = true
-      }
-
-      if (isDir) {
+      if (info.kind === 'directory') {
         await copyRecursive(b, src, dst)
       } else {
         const bytes = await b.readBytes(src)
@@ -381,6 +401,10 @@ export function createKernelVfs(win = globalThis.window) {
     async exists(path) {
       const b = await getBackend()
       return b.exists(normalizeVfsPath(path))
+    },
+    async stat(path) {
+      const b = await getBackend()
+      return b.stat(normalizeVfsPath(path))
     },
   }
 }

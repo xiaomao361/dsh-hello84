@@ -3,9 +3,9 @@
 
 const APP_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/
 const RESERVED_IDS = new Set([
-  'mini-dsh', 'innerlife', 'terminal', 'devkit', 'settings',
-  'notepad', 'scrapbook', 'floppy', 'alarm', 'macpaint',
-  'minesweeper', 'calculator', 'system', 'kernel',
+  'mini-dsh', 'innerlife', 'terminal', 'finder', 'store', 'softdisk',
+  'devkit', 'settings', 'notepad', 'scrapbook', 'floppy', 'alarm',
+  'macpaint', 'minesweeper', 'calculator', 'system', 'kernel',
 ])
 
 export const ALLOWED_PERMISSIONS = new Set([

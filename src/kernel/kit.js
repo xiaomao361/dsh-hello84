@@ -96,7 +96,7 @@ Rules for writing .h84 HTML apps:
 1. Single self-contained HTML document (no external CDN scripts/CSS, no bundler needed).
 2. System 6 1-bit CSS (hello84-kit.css) is auto-injected. Use semantic HTML (<button>, <button class="primary">, <input>, <textarea>, <fieldset>, <table>) and layout helpers (.h84-stack, .h84-row, .h84-between, .h84-card, .h84-muted).
 3. window.H84 SDK is auto-injected (all methods return Promises):
-   - H84.fs.read(path), H84.fs.write(path, text), H84.fs.list(dir), H84.fs.rm(path)  (paths under /home/... require permission "fs:home")
+   - H84.fs.read(path), H84.fs.write(path, text), H84.fs.readBytes(path), H84.fs.writeBytes(path, bytes), H84.fs.list(dir), H84.fs.mkdir(dir), H84.fs.move(src, dst), H84.fs.exists(path), H84.fs.stat(path), H84.fs.rm(path)  (paths under /home/... require permission "fs:home")
    - H84.ai.complete(prompt, { system })  (requires permission "ai"; reuses user's configured model)
    - H84.host.getChat(limit)  (requires permission "host:read")
    - H84.host.fillDraft(text, replace)  (requires permission "host:write")
