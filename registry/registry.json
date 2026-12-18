@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-14T08:29:29.276Z",
+  "updatedAt": "2026-12-15T02:28:36.543Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -266,6 +266,26 @@
       "sha256": "fe0504401a89a9b4ea03f37da98ea3e415892d0fcabb9397bb4a648499607e59",
       "source": "drop",
       "url": "./apps/doom-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "macdither-84",
+      "name": "MacDither '84",
+      "version": "1.0.0",
+      "description": "1-bit 复古暗房与像素抖动冲印机：Bill Atkinson / Floyd-Steinberg / Bayer / Stucki / 盲文点阵实时转换，支持拖图粘贴、卷帘对比、8× 放大镜、OPFS 存图与压缩 1-bit SVG 图标代码导出。",
+      "width": 500,
+      "height": 380,
+      "icon": "macpaint",
+      "permissions": [
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [
+        ".d84"
+      ],
+      "sha256": "f3a00131ee71b86bb219ad27e44291619ea584f144b61c24072a6fa3a11f188a",
+      "source": "drop",
+      "url": "./apps/macdither-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
