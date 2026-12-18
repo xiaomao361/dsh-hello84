@@ -6,7 +6,7 @@ This specification defines how to author, package, distribute, and run zero-buil
 
 Hello '84 OS runs 100% inside the browser/DSH sandbox with zero native daemon requirements:
 - **Unified OPFS VFS** (`/home`, `/home/Desktop`, `/apps`, `/bin`, `/tmp`): shared live across Terminal (`h84sh`), Finder '84, Desktop, `.h84` apps, and WASI workers.
-- **`.h84` Sandbox Runtime**: each app executes inside `<iframe sandbox="allow-scripts" srcdoc="...">` with auto-injected `hello84-kit.css` (theme-synced across Classic / CRT Green / CRT Amber) and `window.H84` Syscall SDK.
+- **`.h84` Sandbox Runtime**: each app executes inside `<iframe sandbox="allow-scripts allow-downloads" srcdoc="...">` with auto-injected `hello84-kit.css` (theme-synced across Classic / CRT Green / CRT Amber) and `window.H84` Syscall SDK.
 - **WASI Preview 1 Worker**: `/bin/*.wasm` binaries run off the main thread in an Inline Blob Web Worker with timeout termination and `/home` file synchronization.
 
 ## 2. `.h84.json` Floppy Package Format (`h84-package/v1`)

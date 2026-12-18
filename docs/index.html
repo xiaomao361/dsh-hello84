@@ -204,7 +204,7 @@
 
   <main class="wrap">
     <section class="win">
-      <div class="win-bar"><span class="win-close"></span><span class="win-title">MACINTOSH 128K · HELLO '84 OS v0.6.0</span></div>
+      <div class="win-bar"><span class="win-close"></span><span class="win-title">MACINTOSH 128K · HELLO '84 OS v0.6.1</span></div>
       <div class="win-body hero">
         <div>
           <span class="badge">DSH PLUGIN · OPFS MICROKERNEL · WASI · .H84</span>
@@ -249,7 +249,7 @@ mac@84:~$ echo "hi" > /home/Desktop/note.md
         </div>
         <div class="card">
           <h3>2. .h84 零构建应用与文件关联</h3>
-          <p>每个 <code>.h84</code> 跑在隔离沙盒中，自动注入 System 6 1-bit UI Kit 与权限受控的 <code>window.H84</code> SDK（<code>fs/ai/host/proc/ui</code>），支持 <code>fileTypes</code> 后缀关联与右键打开方式。</p>
+          <p>每个 <code>.h84</code> 跑在隔离沙盒中，自动注入 System 6 1-bit UI Kit 与权限受控的 <code>window.H84</code> SDK（<code>fs/net/ai/host/proc/ui</code>），支持 <code>fileTypes</code> 后缀关联与右键打开方式。</p>
         </div>
         <div class="card">
           <h3>3. Mini DSH 随身 App 工厂</h3>
@@ -346,7 +346,7 @@ const out   = await H84.proc.exec('upper', [], { stdin: 'hello wasi' })</code>
           return
         } catch {}
       }
-      status.textContent = '提示：打开小 Mac 里的 SoftDisk 商店即可一键安装全部 9 款官方软盘。'
+      status.textContent = '提示：打开小 Mac 里的 SoftDisk 商店即可一键安装全部官方软盘。'
     }
     loadCatalog()
   </script>

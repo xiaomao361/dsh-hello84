@@ -1,5 +1,5 @@
 // Hello '84 OS — .h84 Sandboxed App Runtime & Syscall Bridge
-// Runs each .h84 app inside <iframe sandbox="allow-scripts" srcdoc="..."> with permission-checked syscalls.
+// Runs each .h84 app inside <iframe sandbox="allow-scripts allow-downloads" srcdoc="..."> with permission-checked syscalls.
 
 import { HELLO84_KIT_CSS } from './kit.js'
 import { normalizeVfsPath } from './vfs.js'
@@ -323,7 +323,7 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
 
   const iframe = doc.createElement('iframe')
   iframe.className = 'h84-sandbox-frame'
-  iframe.setAttribute('sandbox', 'allow-scripts')
+  iframe.setAttribute('sandbox', 'allow-scripts allow-downloads')
   iframe.style.cssText = 'flex:1;width:100%;height:100%;border:0;background:transparent;'
 
   wrap.append(errBar, iframe)

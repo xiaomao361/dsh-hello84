@@ -122,7 +122,7 @@ test('Desktop & Terminal integrate .h84 lifecycle: h84 new -> desktop icon -> sa
     assert.ok(winEl, '.h84 app window should open')
     const iframe = winEl.querySelector('iframe.h84-sandbox-frame')
     assert.ok(iframe, 'Sandbox iframe should render inside .h84 window')
-    assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts')
+    assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts allow-downloads')
     assert.match(iframe.srcdoc, /window\.H84/)
 
     const rmRes = await term.execute('h84 rm timer')

@@ -6,7 +6,7 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 
 欢迎来到 Hello '84 OS！这是一台运行在浏览器沙盒里的 1984 复古微型计算机：
 - **统一硬盘 (OPFS)**：\`/home\`（含 \`/home/Desktop\`）、\`/apps\`、\`/bin\`、\`/tmp\`，Terminal / Finder / 桌面 / \`.h84\` / WASI 五端共享同一块持久化硬盘。
-- **零构建 \`.h84\` 应用**：纯文本 HTML/JS，跑在 \`sandbox="allow-scripts"\` 隔离沙盒中，系统自动注入复古 1-bit UI Kit 与 \`window.H84\` 系统调用 SDK。
+- **零构建 \`.h84\` 应用**：纯文本 HTML/JS，跑在 \`sandbox="allow-scripts allow-downloads"\` 隔离沙盒中，系统自动注入复古 1-bit UI Kit 与 \`window.H84\` 系统调用 SDK。
 - **Web Worker WASI**：把任意 \`wasm32-wasip1\` 编译的 \`.wasm\` 拖进桌面或放入 \`/bin/\`，即可直接在 Terminal 管道或 \`.h84\` 中运行。
 
 ---

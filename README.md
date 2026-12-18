@@ -50,10 +50,10 @@ echo "Hello '84" > /home/Desktop/hello.txt
 
 打开桌面的 **SoftDisk → 官方软盘**，选择应用并点击 **安装**，桌面就会出现应用图标。点击 **检查官方源更新** 可从官方软件源（`https://h84.zhou-wei.com/registry.json`）按版本合并同步最新软盘，不会覆盖本地内置的新应用。
 
-当前官方源提供 **13 款**免构建 `.h84` 软盘：
+当前官方源提供 **16 款**免构建 `.h84` 软盘：
 - **网络与阅读**：**MacWeb '84**（无状态 1-bit 复古浏览器，支持站内搜索表单、RSS/Atom、JSON、本地 OPFS、一键存 `.md` 与 AI 摘要）、**1-bit Reader**（`.md`/`.txt` 阅读器）。
-- **复古经典与开发**：**Colossal Cave**（1977 350 分英文原版《巨洞冒险》）、**巨洞冒险 '77**（完整离线汉化版，支持中英双语指令与 OPFS 存档）、**App Studio '84**（1-bit `.h84` 可视化开发工坊）、**WASM Lab**、**DevKit**。
-- **效率与怀旧**：**Pomodoro**、**Chat Distiller**、**Calc**、**MacPaint**、**Mines**、**Floppy**（脱敏导出 `/home/chat-export.md`）。
+- **复古经典与开发**：**DOOM '84**（经典 3D FPS 软盘）、**Colossal Cave**（1977 350 分英文原版《巨洞冒险》）、**巨洞冒险 '77**（完整离线汉化版，支持中英双语指令与 OPFS 存档）、**App Studio '84**（1-bit `.h84` 可视化开发工坊）、**WASM Lab**、**DevKit**。
+- **创作、效率与怀旧**：**MacDither '84**（1-bit 复古暗房与像素抖动冲印机，支持 Bill Atkinson / Floyd-Steinberg / Bayer / Stucki / 盲文点阵、OPFS 存图与 PNG/SVG 导出）、**MacTracker '84**（复古 4 轨像素音序器/芯片音乐工作站）、**Pomodoro**、**Chat Distiller**、**Calc**、**MacPaint**、**Mines**、**Floppy**（脱敏导出 `/home/chat-export.md`）。
 
 也可以把任意 `.h84.json` 软盘拖入桌面，或双击桌面/Finder 里的 `.h84.json` 直接安装并启动。
 
