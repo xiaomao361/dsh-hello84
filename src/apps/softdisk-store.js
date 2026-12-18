@@ -9,8 +9,33 @@ import {
 } from '../kernel/store-catalog.js'
 import { getPrefs } from '../prefs.js'
 import { getLang } from '../i18n.js'
+import { renderAppIcon } from '../icons.js'
 
 const REGISTRY_URL_KEY = 'softdisk.registryUrl.v1'
+const SENSITIVE_PERMS = new Set(['ai', 'host:write', 'net', 'proc'])
+
+const CATEGORY_MAP = {
+  'macweb-84': 'web',
+  'reader-1bit': 'web',
+  'macpaint-84': 'creative',
+  'macdither-84': 'creative',
+  'mactracker-84': 'creative',
+  'mines-84': 'game',
+  'doom-84': 'game',
+  'advent-350': 'game',
+  'advent-350-zh': 'game',
+}
+
+function classifyApp(app) {
+  if (app?.category && ['web', 'creative', 'game', 'tools'].includes(app.category)) return app.category
+  const id = String(app?.id || '').toLowerCase()
+  if (CATEGORY_MAP[id]) return CATEGORY_MAP[id]
+  const text = `${id} ${app?.name || ''} ${app?.description || ''}`.toLowerCase()
+  if (/(browser|web|rss|feed|reader|news|阅读|浏览)/.test(text)) return 'web'
+  if (/(paint|dither|draw|svg|icon|music|tracker|synth|drum|audio|画|音|暗房|像素)/.test(text)) return 'creative'
+  if (/(game|doom|mine|cave|chess|rogue|card|puzzle|冒险|扫雷|游戏)/.test(text)) return 'game'
+  return 'tools'
+}
 
 export function extractH84PackageJson(rawText) {
   const text = String(rawText || '').trim()
@@ -51,6 +76,8 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
   const prefs = getPrefs(win)
   const en = getLang(win) === 'en'
   let activeTab = 'catalog'
+  let activeCategory = 'all'
+  let searchQuery = ''
   let liveOfficialApps = null
   let liveSourceHost = ''
   let remoteApps = []
@@ -101,7 +128,12 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
 
     const top = doc.createElement('div')
     top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;'
+    const titleWrap = doc.createElement('div')
+    titleWrap.style.cssText = 'display:flex;align-items:center;gap:5px;min-width:0;'
+    const iconEl = renderAppIcon(doc, app.icon, 20)
+    iconEl.style.flexShrink = '0'
     const title = doc.createElement('strong')
+    title.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
     title.textContent = `${app.name} `
     const ver = doc.createElement('span')
     ver.style.opacity = '0.7'
@@ -109,6 +141,7 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
       ? `v${installedVer} → v${app.version}`
       : `v${app.version || '1.0.0'}`
     title.append(ver)
+    titleWrap.append(iconEl, title)
 
     const actions = doc.createElement('div')
     actions.style.cssText = 'display:flex;gap:4px;'
@@ -153,15 +186,27 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
       actions.append(rmBtn)
     }
 
-    top.append(title, actions)
+    top.append(titleWrap, actions)
 
     const desc = doc.createElement('div')
     desc.style.opacity = '0.85'
     desc.textContent = app.description || app.id
 
+    const permList = Array.isArray(app.permissions) && app.permissions.length ? app.permissions : ['ui']
     const perms = doc.createElement('div')
-    perms.style.cssText = 'font-size:10px;opacity:0.65;'
-    perms.textContent = `perms: ${(app.permissions || ['ui']).join(', ')}`
+    perms.style.cssText = 'font-size:10px;opacity:0.75;display:flex;flex-wrap:wrap;gap:3px;align-items:center;'
+    const permsLbl = doc.createElement('span')
+    permsLbl.textContent = 'perms:'
+    perms.append(permsLbl)
+    for (const p of permList) {
+      const tag = doc.createElement('span')
+      const isSens = SENSITIVE_PERMS.has(p)
+      tag.textContent = isSens ? `!${p}` : p
+      if (isSens) {
+        tag.style.cssText = 'border:1px solid var(--h84-fg);padding:0 3px;font-weight:700;'
+      }
+      perms.append(tag)
+    }
 
     card.append(top, desc, perms)
     return card
@@ -228,30 +273,96 @@ export function renderSoftDiskStore(doc, { win, kernel, bridge, desktopApi, fetc
       const catalogList = liveOfficialApps
         ? mergeOfficialCatalog(OFFICIAL_SOFTDISK_CATALOG, liveOfficialApps)
         : OFFICIAL_SOFTDISK_CATALOG
-      for (const item of catalogList) {
-        const installed = installedMap.get(item.id)
-        const isInstalled = Boolean(installed)
-        const hasUpdate = isInstalled && compareVersions(item.version, installed.version) > 0
-        body.append(makeAppRow(item, {
-          isInstalled,
-          hasUpdate,
-          installedVer: installed?.version || '',
-          onOpen: () => desktopApi?.openApp?.(item.id),
-          onInstall: async () => {
-            try {
-              await installCatalogItem(item)
-              statusBar.textContent = en ? `Installed ${item.name} v${item.version}` : `已安装 ${item.name} v${item.version}`
+
+      const filterBar = doc.createElement('div')
+      filterBar.style.cssText = 'display:flex;flex-direction:column;gap:4px;'
+      const searchInput = doc.createElement('input')
+      searchInput.type = 'search'
+      searchInput.className = 'h84-input'
+      searchInput.dataset.storeSearch = ''
+      searchInput.value = searchQuery
+      searchInput.placeholder = en ? 'Search floppies...' : '搜索软盘名称或简介...'
+      searchInput.style.cssText = 'width:100%;font-size:11px;padding:2px 6px;box-sizing:border-box;'
+
+      const pillsRow = doc.createElement('div')
+      pillsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:3px;'
+      const cats = [
+        { id: 'all', label: en ? 'All' : '全部' },
+        { id: 'installed', label: en ? 'Installed' : '已安装' },
+        { id: 'web', label: en ? 'Web & Read' : '网络阅读' },
+        { id: 'creative', label: en ? 'Creative' : '创作' },
+        { id: 'game', label: en ? 'Games' : '游戏' },
+        { id: 'tools', label: en ? 'Dev & Tools' : '开发效率' },
+      ]
+      const pillBtns = new Map()
+      const listEl = doc.createElement('div')
+      listEl.style.cssText = 'display:flex;flex-direction:column;gap:6px;'
+
+      const renderList = () => {
+        for (const [cid, pb] of pillBtns.entries()) {
+          const active = cid === activeCategory
+          pb.style.background = active ? 'var(--h84-invert-bg, var(--h84-fg))' : ''
+          pb.style.color = active ? 'var(--h84-invert-fg, var(--h84-bg))' : ''
+        }
+        listEl.replaceChildren()
+        const q = searchQuery.trim().toLowerCase()
+        const filtered = catalogList.filter(item => {
+          if (activeCategory === 'installed' && !installedMap.has(item.id)) return false
+          if (activeCategory !== 'all' && activeCategory !== 'installed' && classifyApp(item) !== activeCategory) return false
+          if (q) {
+            const hay = `${item.id} ${item.name || ''} ${item.description || ''}`.toLowerCase()
+            if (!hay.includes(q)) return false
+          }
+          return true
+        })
+        if (!filtered.length) {
+          const empty = doc.createElement('div')
+          empty.style.cssText = 'padding:12px 6px;text-align:center;opacity:0.7;'
+          empty.textContent = en ? 'No matching floppies.' : '没有匹配的软盘。'
+          listEl.append(empty)
+          return
+        }
+        for (const item of filtered) {
+          const installed = installedMap.get(item.id)
+          const isInstalled = Boolean(installed)
+          const hasUpdate = isInstalled && compareVersions(item.version, installed.version) > 0
+          listEl.append(makeAppRow(item, {
+            isInstalled,
+            hasUpdate,
+            installedVer: installed?.version || '',
+            onOpen: () => desktopApi?.openApp?.(item.id),
+            onInstall: async () => {
+              try {
+                await installCatalogItem(item)
+                statusBar.textContent = en ? `Installed ${item.name} v${item.version}` : `已安装 ${item.name} v${item.version}`
+                await render()
+              } catch (e) {
+                statusBar.textContent = `ERR: ${e.message}`
+              }
+            },
+            onRemove: async () => {
+              await kernel.apps.removeApp(item.id)
               await render()
-            } catch (e) {
-              statusBar.textContent = `ERR: ${e.message}`
-            }
-          },
-          onRemove: async () => {
-            await kernel.apps.removeApp(item.id)
-            await render()
-          },
-        }))
+            },
+          }))
+        }
       }
+
+      for (const c of cats) {
+        const pb = doc.createElement('button')
+        pb.type = 'button'
+        pb.className = 'h84-btn'
+        pb.dataset.storeCat = c.id
+        pb.textContent = c.label
+        pb.style.cssText = 'font-size:10px;padding:1px 6px;'
+        pb.addEventListener('click', () => { activeCategory = c.id; renderList() })
+        pillsRow.append(pb)
+        pillBtns.set(c.id, pb)
+      }
+      searchInput.addEventListener('input', () => { searchQuery = searchInput.value; renderList() })
+      filterBar.append(searchInput, pillsRow)
+      body.append(filterBar, listEl)
+      renderList()
       return
     }
 

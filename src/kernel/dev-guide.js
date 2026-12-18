@@ -61,7 +61,9 @@ export const H84_DEV_GUIDE_MD = `# Hello '84 OS — .h84 应用与 WASI 开发�
 - \`H84.net.fetch(url, { timeoutMs, maxChars })\`
 - \`H84.host.getChat(limit)\` / \`H84.host.fillDraft(text, replace)\`
 - \`H84.proc.listBins()\` / \`H84.proc.exec(cmd, args, { stdin, timeoutMs })\`
-- \`H84.ui.notify(msg)\` / \`H84.ui.beep()\` / \`H84.ui.setTitle(title)\`
+- \`H84.ui.notify(msg)\` / \`H84.ui.beep()\` / \`H84.ui.setTitle(title)\` / \`H84.ui.pickFile({ dir, accept, title })\` / \`H84.ui.saveFile({ dir, defaultName, title })\`
+- \`H84.clipboard.readText()\` / \`H84.clipboard.writeText(text)\`
+- \`H84.ipc.emit(topic, payload)\` / \`H84.ipc.on(topic, cb)\`（返回取消订阅函数）
 - \`H84.app.info()\`
 
 ---

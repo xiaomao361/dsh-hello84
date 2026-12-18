@@ -35,16 +35,18 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
   function call(method, args) {
     return new Promise((resolve, reject) => {
       const id = ++seq;
+      const timeoutMs = (method === 'ui.pickFile' || method === 'ui.saveFile') ? 600000 : 30000;
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error('Syscall timeout: ' + method));
-      }, 30000);
+      }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
       parent.postMessage({ __h84Nonce: NONCE, type: 'syscall', id, method, args }, '*');
     });
   }
 
   const openFileListeners = [];
+  const ipcListeners = new Map();
   window.addEventListener('message', (ev) => {
     const msg = ev && ev.data;
     if (!msg || msg.__h84Nonce !== NONCE) return;
@@ -60,6 +62,19 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
     } else if (msg.type === 'openFile' && msg.path) {
       for (const fn of openFileListeners) {
         try { fn(msg.path); } catch {}
+      }
+    } else if (msg.type === 'ipc' && msg.topic) {
+      const set = ipcListeners.get(msg.topic);
+      if (set) {
+        for (const fn of set) {
+          try { fn(msg.payload, { topic: msg.topic, from: msg.from }); } catch {}
+        }
+      }
+      const wild = ipcListeners.get('*');
+      if (wild) {
+        for (const fn of wild) {
+          try { fn(msg.payload, { topic: msg.topic, from: msg.from }); } catch {}
+        }
       }
     }
   });
@@ -114,6 +129,22 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
       notify: (message) => call('ui.notify', { message }),
       beep: () => call('ui.beep', {}),
       setTitle: (title) => call('ui.setTitle', { title }),
+      pickFile: (opts) => call('ui.pickFile', opts || {}),
+      saveFile: (opts) => call('ui.saveFile', opts || {}),
+    }),
+    clipboard: Object.freeze({
+      readText: () => call('clipboard.readText', {}),
+      writeText: (text) => call('clipboard.writeText', { text }),
+    }),
+    ipc: Object.freeze({
+      emit: (topic, payload) => call('ipc.emit', { topic, payload }),
+      on: (topic, cb) => {
+        const key = String(topic || '').trim();
+        if (!key || typeof cb !== 'function') return () => {};
+        if (!ipcListeners.has(key)) ipcListeners.set(key, new Set());
+        ipcListeners.get(key).add(cb);
+        return () => { ipcListeners.get(key)?.delete(cb); };
+      },
     }),
     proc: Object.freeze({
       exec: (cmd, args, opts) => call('proc.exec', { cmd, args: args || [], ...(opts || {}) }),
@@ -138,7 +169,7 @@ export function buildSandboxedSrcdoc({ html, appId, nonce, screenMode = 'classic
   return `<!doctype html><html data-mode="${screenMode}"><head>${headInject}</head><body>${src}</body></html>`
 }
 
-export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScreenMode, getLaunchFile, onTitleChange, notify, fetchImpl }) {
+export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScreenMode, getLaunchFile, onTitleChange, onFileDialog, notify, fetchImpl }) {
   const perms = Array.isArray(manifest.permissions) ? manifest.permissions : []
   const appId = manifest.id
 
@@ -171,6 +202,32 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
       case 'ui.setTitle':
         onTitleChange?.(String(args.title || manifest.name).slice(0, 48))
         return true
+
+      case 'ui.pickFile':
+      case 'ui.saveFile': {
+        if (typeof onFileDialog !== 'function') throw new Error('File dialog unavailable in this host')
+        return onFileDialog({
+          mode: method === 'ui.saveFile' ? 'save' : 'open',
+          appId,
+          appName: manifest.name,
+          perms,
+          dir: args.dir,
+          accept: args.accept,
+          defaultName: args.defaultName,
+          title: args.title,
+        })
+      }
+
+      case 'clipboard.readText':
+        return kernel.clipboard ? kernel.clipboard.readText() : ''
+
+      case 'clipboard.writeText':
+        if (!kernel.clipboard) return false
+        return kernel.clipboard.writeText(args.text)
+
+      case 'ipc.emit':
+        if (!kernel.ipc) return false
+        return kernel.ipc.emit(args.topic, args.payload, appId)
 
       case 'fs.read': {
         const p = normalizeVfsPath(args.path)
@@ -379,7 +436,7 @@ export function createSyscallDispatcher({ win, manifest, kernel, bridge, getScre
   }
 }
 
-export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, onFocus, onAskAiFix, notify, fetchImpl }) {
+export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMode, launchFile: initialFile = null, onTitleChange, onFocus, onAskAiFix, onFileDialog, notify, fetchImpl }) {
   const wrap = doc.createElement('div')
   wrap.className = 'h84-sandbox-wrap'
   wrap.style.cssText = 'position:relative;width:100%;height:100%;display:flex;flex-direction:column;'
@@ -451,6 +508,7 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
     getScreenMode,
     getLaunchFile: () => currentLaunchFile,
     onTitleChange,
+    onFileDialog,
     notify,
     fetchImpl,
   })
@@ -509,6 +567,17 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
   }
 
   win.addEventListener('message', onMessage)
+  const unsubIpc = kernel.ipc?.subscribe?.(msg => {
+    try {
+      iframe.contentWindow?.postMessage({
+        __h84Nonce: nonce,
+        type: 'ipc',
+        topic: msg.topic,
+        payload: msg.payload,
+        from: msg.from,
+      }, '*')
+    } catch {}
+  })
   loadIframe()
 
   return {
@@ -535,12 +604,14 @@ export function renderH84SandboxApp(doc, { win, pkg, kernel, bridge, getScreenMo
         getScreenMode,
         getLaunchFile: () => currentLaunchFile,
         onTitleChange,
+        onFileDialog,
         notify,
         fetchImpl,
       })
       loadIframe()
     },
     destroy() {
+      unsubIpc?.()
       win.removeEventListener('message', onMessage)
     },
   }

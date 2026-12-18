@@ -67,6 +67,11 @@ All methods return Promises and are permission-enforced by the host kernel:
   - `H84.proc.exec(cmd, args?, { stdin?, timeoutMs? })` → `Promise<{ exitCode, stdout, stderr, engine }>`
 - **UI & App Info (`ui`)**
   - `H84.ui.notify(message)`, `H84.ui.beep()`, `H84.ui.setTitle(title)`, `H84.app.info()`
+  - `H84.ui.pickFile({ dir?, accept?, title? })` → `Promise<string | null>` (jailed to `/home` with `fs:home`, or `/home/data/<app-id>`)
+  - `H84.ui.saveFile({ dir?, defaultName?, title? })` → `Promise<string | null>`
+- **Clipboard & IPC (`ui`)**
+  - `H84.clipboard.readText()` → `Promise<string>`, `H84.clipboard.writeText(text)` → `Promise<boolean>`
+  - `H84.ipc.emit(topic, payload)` → `Promise<boolean>` (JSON payload ≤ 256 KB), `H84.ipc.on(topic, cb)` → `unsubscribe`
 
 ## 4. Remote SoftDisk Registry (`registry.json`)
 

@@ -1686,6 +1686,61 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .h84-alert-body p { margin: 4px 0 0; font-size: 11px; }
 
+.h84-file-box {
+  width: 340px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 20px);
+  align-items: stretch;
+  font-size: 11px;
+}
+.h84-file-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1.5px solid var(--h84-fg);
+  padding-bottom: 4px;
+}
+.h84-file-path {
+  font-size: 10px;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h84-file-list {
+  height: 150px;
+  overflow: auto;
+  border: 1.5px solid var(--h84-fg);
+  background: var(--h84-bg);
+  display: flex;
+  flex-direction: column;
+}
+.h84-file-row {
+  border: none;
+  background: transparent;
+  color: var(--h84-fg);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  padding: 3px 6px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.h84-file-row:hover {
+  text-decoration: underline;
+}
+.h84-file-row.is-selected {
+  background: var(--h84-invert-bg);
+  color: var(--h84-invert-fg);
+}
+.h84-file-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .h84-boot-overlay {
   position: absolute;
   inset: 0;

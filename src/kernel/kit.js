@@ -101,7 +101,9 @@ Rules for writing .h84 HTML apps:
    - H84.host.getChat(limit)  (requires permission "host:read")
    - H84.host.fillDraft(text, replace)  (requires permission "host:write")
    - H84.proc.exec(cmd, args, { stdin }), H84.proc.listBins()  (requires permission "proc"; runs /bin/*.wasm in Web Worker)
-   - H84.ui.notify(msg), H84.ui.beep(), H84.ui.setTitle(title)
+   - H84.ui.notify(msg), H84.ui.beep(), H84.ui.setTitle(title), H84.ui.pickFile(opts), H84.ui.saveFile(opts)
+   - H84.clipboard.readText(), H84.clipboard.writeText(text)
+   - H84.ipc.emit(topic, payload), H84.ipc.on(topic, cb)
    - H84.app.info() (includes launchFile when opened via file association), H84.app.onOpenFile(cb)
 4. Keep UI compact (default 340x300), crisp, and functional. Always handle errors gracefully.
 `.trim()

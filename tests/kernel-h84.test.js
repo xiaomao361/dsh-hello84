@@ -336,3 +336,111 @@ test('MiniOS kernel: VFS stat, RESERVED_IDS, extended H84.fs syscalls, custom ic
     dom.window.close()
   }
 })
+
+test('P1 polish: SoftDisk search/filter, IPC bus & clipboard, and jailed file dialog modal', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://dsh.local/' })
+  const win = dom.window
+  const bridge = createHostBridge(win)
+  const widget = mountHello84(win, bridge, '')
+  try {
+    // 1. Kernel clipboard & IPC bus + payload guard
+    const received = []
+    const unsub = widget.kernel.ipc.subscribe(m => received.push(m))
+    const dispatch = createSyscallDispatcher({
+      win,
+      manifest: { id: 'sender', name: 'Sender', version: '1.0.0', permissions: ['ui'] },
+      kernel: widget.kernel,
+    })
+    await dispatch('clipboard.writeText', { text: 'hello 84 clip' })
+    assert.equal(await dispatch('clipboard.readText'), 'hello 84 clip')
+    await dispatch('ipc.emit', { topic: 'ping', payload: { n: 42 } })
+    assert.equal(received.length, 1)
+    assert.deepEqual(received[0], { topic: 'ping', payload: { n: 42 }, from: 'sender' })
+    await assert.rejects(() => dispatch('ipc.emit', { topic: 'huge', payload: 'x'.repeat(300000) }), /256 KB/)
+    await assert.rejects(() => dispatch('ipc.emit', { topic: '', payload: null }), /1-64/)
+    unsub()
+
+    // 2. SoftDisk search & category filter pills
+    widget.setExpanded(true)
+    widget.openApp('store')
+    await flushAsync()
+    const storeWin = widget.shadow.querySelector('.h84-win[data-app="store"]')
+    assert.ok(storeWin)
+    const search = storeWin.querySelector('[data-store-search]')
+    assert.ok(search)
+    search.value = 'MacWeb'
+    search.dispatchEvent(new win.Event('input', { bubbles: true }))
+    const cards = storeWin.querySelectorAll('[data-install-id]')
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0].dataset.installId, 'macweb-84')
+    // Clear search and filter by game category (built-in catalog has mines-84)
+    search.value = ''
+    search.dispatchEvent(new win.Event('input', { bubbles: true }))
+    storeWin.querySelector('[data-store-cat="game"]').click()
+    const gameCards = [...storeWin.querySelectorAll('[data-install-id]')].map(b => b.dataset.installId)
+    assert.ok(gameCards.includes('mines-84'))
+    assert.equal(gameCards.includes('macweb-84'), false)
+
+    // 3. Jailed file dialog modal via .h84 syscall (without fs:home -> jailed to /home/data/picker)
+    await widget.kernel.vfs.writeText('/home/secret.txt', 'nope')
+    await widget.kernel.vfs.writeText('/home/data/picker/ok.md', 'yes')
+    await widget.kernel.vfs.writeText('/home/data/picker/skip.txt', 'skip')
+    await widget.kernel.apps.installApp({
+      manifest: { id: 'picker', name: 'Picker', permissions: ['ui'] },
+      html: '<div>picker</div>',
+    })
+    widget.openApp('picker')
+    await flushAsync()
+    const pickerWin = widget.shadow.querySelector('.h84-win[data-app="picker"]')
+    const iframe = pickerWin.querySelector('iframe.h84-sandbox-frame')
+    const nonce = iframe.srcdoc.match(/const NONCE = "([^"]+)"/)[1]
+
+    const replies = []
+    if (iframe.contentWindow) {
+      const origPost = iframe.contentWindow.postMessage.bind(iframe.contentWindow)
+      iframe.contentWindow.postMessage = (msg, target) => { replies.push(msg); return origPost(msg, target) }
+    } else {
+      Object.defineProperty(iframe, 'contentWindow', {
+        value: { postMessage: msg => { replies.push(msg) } },
+        configurable: true,
+      })
+    }
+
+    // Attempt to escape to /home via dir -> stays jailed to /home/data/picker
+    win.dispatchEvent(new win.MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { __h84Nonce: nonce, type: 'syscall', id: 1, method: 'ui.pickFile', args: { dir: '/home', accept: '.md' } },
+    }))
+    await flushAsync()
+    const modal = widget.shadow.querySelector('[data-file-modal]')
+    assert.equal(modal.hidden, false)
+    assert.equal(widget.shadow.querySelector('[data-file-path]').textContent, '/home/data/picker')
+    const rows = [...widget.shadow.querySelectorAll('.h84-file-row')]
+    assert.equal(rows.length, 1)
+    assert.match(rows[0].textContent, /ok\.md/)
+    rows[0].click()
+    widget.shadow.querySelector('[data-file-ok]').click()
+    await flushAsync()
+    assert.equal(modal.hidden, true)
+    const reply1 = replies.find(r => r.type === 'reply' && r.id === 1)
+    assert.equal(reply1?.ok, true)
+    assert.equal(reply1?.result, '/home/data/picker/ok.md')
+
+    // saveFile strips slashes and Escape cancels
+    win.dispatchEvent(new win.MessageEvent('message', {
+      source: iframe.contentWindow,
+      data: { __h84Nonce: nonce, type: 'syscall', id: 2, method: 'ui.saveFile', args: { defaultName: '../out.txt' } },
+    }))
+    await flushAsync()
+    assert.equal(modal.hidden, false)
+    const nameInput = widget.shadow.querySelector('[data-file-name]')
+    nameInput.value = '../sub/out.txt'
+    widget.shadow.querySelector('[data-file-ok]').click()
+    await flushAsync()
+    const reply2 = replies.find(r => r.type === 'reply' && r.id === 2)
+    assert.equal(reply2?.result, '/home/data/picker/..subout.txt')
+  } finally {
+    widget.destroy()
+    dom.window.close()
+  }
+})

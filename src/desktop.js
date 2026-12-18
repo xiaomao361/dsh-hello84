@@ -14,6 +14,7 @@ import { renderSettingsApp } from './apps/settings-app.js'
 import { createScrapbookStore, renderScrapbookApp } from './apps/scrapbook.js'
 import { createHello84Kernel } from './kernel/index.js'
 import { renderH84SandboxApp } from './kernel/runtime.js'
+import { normalizeVfsPath } from './kernel/vfs.js'
 import { renderSoftDiskStore } from './apps/softdisk-store.js'
 import { renderFinderApp } from './apps/finder.js'
 import { H84_DEV_GUIDE_PATH, H84_DEV_GUIDE_MD } from './kernel/dev-guide.js'
@@ -207,6 +208,20 @@ export function mountHello84(win, bridge, cssText, options = {}) {
                 <button type="button" class="h84-btn" data-alert-ok>OK</button>
               </div>
             </div>
+            <div class="h84-alert-modal" data-file-modal hidden>
+              <div class="h84-alert-box h84-file-box">
+                <div class="h84-file-head">
+                  <strong data-file-title>选择文件</strong>
+                  <span class="h84-file-path" data-file-path>/home</span>
+                </div>
+                <div class="h84-file-list" data-file-list></div>
+                <input type="text" class="h84-input" data-file-name placeholder="filename.txt" hidden />
+                <div class="h84-file-acts">
+                  <button type="button" class="h84-btn" data-file-cancel>取消</button>
+                  <button type="button" class="h84-btn" data-file-ok>确定</button>
+                </div>
+              </div>
+            </div>
             <div class="h84-boot-overlay" data-boot hidden>
               <div class="h84-boot-inner">
                 <div data-boot-svg></div>
@@ -260,6 +275,144 @@ export function mountHello84(win, bridge, cssText, options = {}) {
   const windowsLayerEl = macWrap.querySelector('[data-windows]')
   const toastEl = macWrap.querySelector('[data-toast]')
   const alertEl = macWrap.querySelector('[data-alert]')
+  const fileModalEl = macWrap.querySelector('[data-file-modal]')
+  const fileTitleEl = macWrap.querySelector('[data-file-title]')
+  const filePathEl = macWrap.querySelector('[data-file-path]')
+  const fileListEl = macWrap.querySelector('[data-file-list]')
+  const fileNameInput = macWrap.querySelector('[data-file-name]')
+  const fileCancelBtn = macWrap.querySelector('[data-file-cancel]')
+  const fileOkBtn = macWrap.querySelector('[data-file-ok]')
+  let fileDialogResolver = null
+
+  function closeFileDialog(result = null) {
+    if (fileModalEl) fileModalEl.hidden = true
+    const resolve = fileDialogResolver
+    fileDialogResolver = null
+    resolve?.(result)
+  }
+
+  async function openFileDialog({ mode = 'open', appId, perms = [], dir, accept, defaultName, title } = {}) {
+    if (fileDialogResolver) closeFileDialog(null)
+    const canHome = Array.isArray(perms) && perms.includes('fs:home')
+    const rootJail = canHome ? '/home' : `/home/data/${appId}`
+    await kernel.vfs.ensureDir(rootJail).catch(() => {})
+
+    let curDir = rootJail
+    if (typeof dir === 'string' && dir.trim()) {
+      const norm = normalizeVfsPath(dir)
+      if (norm === rootJail || norm.startsWith(rootJail + '/')) {
+        if (await kernel.vfs.exists(norm)) curDir = norm
+      }
+    }
+
+    const exts = (Array.isArray(accept) ? accept : (typeof accept === 'string' ? accept.split(',') : []))
+      .map(s => String(s || '').trim().toLowerCase())
+      .filter(s => s.startsWith('.') && s.length > 1)
+
+    const isSave = mode === 'save'
+    fileTitleEl.textContent = title || (isSave ? (lang === 'en' ? 'Save File' : '保存文件') : (lang === 'en' ? 'Open File' : '打开文件'))
+    fileOkBtn.textContent = isSave ? (lang === 'en' ? 'Save' : '保存') : (lang === 'en' ? 'Open' : '打开')
+    fileCancelBtn.textContent = lang === 'en' ? 'Cancel' : '取消'
+    fileNameInput.hidden = !isSave
+    fileNameInput.value = isSave ? String(defaultName || 'untitled.txt').replace(/[\\/]/g, '') : ''
+
+    let selectedFile = null
+
+    const confirm = () => {
+      if (isSave) {
+        const base = String(fileNameInput.value || '').trim().replace(/[\\/]/g, '')
+        if (!base || base === '.' || base === '..') return
+        closeFileDialog(normalizeVfsPath(`${curDir}/${base}`))
+      } else if (selectedFile) {
+        closeFileDialog(selectedFile)
+      }
+    }
+
+    const renderDir = async () => {
+      filePathEl.textContent = curDir
+      filePathEl.title = curDir
+      fileListEl.replaceChildren()
+      selectedFile = null
+      if (!isSave) fileOkBtn.disabled = true
+
+      const addRow = (label, meta, { onClick, onDblClick } = {}) => {
+        const row = doc.createElement('button')
+        row.type = 'button'
+        row.className = 'h84-file-row'
+        const left = doc.createElement('span')
+        left.textContent = label
+        row.append(left)
+        if (meta) {
+          const right = doc.createElement('span')
+          right.style.opacity = '0.65'
+          right.textContent = meta
+          row.append(right)
+        }
+        if (onClick) row.addEventListener('click', () => onClick(row))
+        if (onDblClick) row.addEventListener('dblclick', () => onDblClick(row))
+        fileListEl.append(row)
+        return row
+      }
+
+      if (curDir !== rootJail) {
+        const parent = normalizeVfsPath(`${curDir}/..`)
+        addRow('📁 ..', 'DIR', {
+          onDblClick: () => { curDir = parent; renderDir() },
+          onClick: (row) => {
+            for (const r of fileListEl.querySelectorAll('.is-selected')) r.classList.remove('is-selected')
+            row.classList.add('is-selected')
+          },
+        })
+      }
+
+      let entries = []
+      try { entries = await kernel.vfs.list(curDir) } catch {}
+      for (const e of entries) {
+        const full = normalizeVfsPath(`${curDir}/${e.name}`)
+        if (e.kind === 'directory') {
+          addRow(`📁 ${e.name}`, 'DIR', {
+            onClick: (row) => {
+              for (const r of fileListEl.querySelectorAll('.is-selected')) r.classList.remove('is-selected')
+              row.classList.add('is-selected')
+            },
+            onDblClick: () => { curDir = full; renderDir() },
+          })
+        } else {
+          if (exts.length && !exts.some(ext => e.name.toLowerCase().endsWith(ext))) continue
+          addRow(`📄 ${e.name}`, `${e.size || 0}B`, {
+            onClick: (row) => {
+              for (const r of fileListEl.querySelectorAll('.is-selected')) r.classList.remove('is-selected')
+              row.classList.add('is-selected')
+              selectedFile = full
+              if (isSave) fileNameInput.value = e.name
+              else fileOkBtn.disabled = false
+            },
+            onDblClick: () => {
+              selectedFile = full
+              if (isSave) fileNameInput.value = e.name
+              confirm()
+            },
+          })
+        }
+      }
+      if (!fileListEl.children.length) {
+        const empty = doc.createElement('div')
+        empty.style.cssText = 'padding:16px 8px;text-align:center;opacity:0.65;'
+        empty.textContent = lang === 'en' ? '(Empty folder)' : '（空目录）'
+        fileListEl.append(empty)
+      }
+    }
+
+    fileCancelBtn.onclick = () => closeFileDialog(null)
+    fileOkBtn.onclick = confirm
+    fileNameInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); confirm() } }
+    fileOkBtn.disabled = !isSave
+    fileModalEl.hidden = false
+    await renderDir()
+    if (isSave) fileNameInput.focus()
+
+    return new Promise(resolve => { fileDialogResolver = resolve })
+  }
   const alertIconEl = macWrap.querySelector('[data-alert-icon]')
   const alertTitleEl = macWrap.querySelector('[data-alert-title]')
   const alertMsgEl = macWrap.querySelector('[data-alert-msg]')
@@ -422,6 +575,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (persist) prefs.set('sound', soundOn)
     soundHwBtn.replaceChildren(pixelIcon(doc, soundOn ? 'soundOn' : 'soundOff', 12))
     soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
+    if (sizeHwBtn) {
+      sizeHwBtn.title = lang === 'en'
+        ? (chassisSize === 'wide' ? 'Switch to standard chassis' : 'Switch to wide chassis')
+        : (chassisSize === 'wide' ? '切换为标准机壳' : '切换为宽屏机壳')
+    }
+    updateWindowsMenuButton()
   }
 
   function applyChassisSize(next, { persist = true } = {}) {
@@ -461,6 +620,12 @@ export function mountHello84(win, bridge, cssText, options = {}) {
     if (modeBtn) modeBtn.title = tr('modeTitle')
     if (colBtn) colBtn.title = tr('collapseTitle')
     soundHwBtn.title = soundOn ? tr('soundOn') : tr('soundOff')
+    if (sizeHwBtn) {
+      sizeHwBtn.title = lang === 'en'
+        ? (chassisSize === 'wide' ? 'Switch to standard chassis' : 'Switch to wide chassis')
+        : (chassisSize === 'wide' ? '切换为标准机壳' : '切换为宽屏机壳')
+    }
+    updateWindowsMenuButton()
   }
 
   function applyLang(next, { persist = true } = {}) {
@@ -928,6 +1093,7 @@ export function mountHello84(win, bridge, cssText, options = {}) {
           : `.h84 应用「${id}」运行时报错：\n${errMsg}\n\n请先调用 read_h84_app({ id: "${id}" }) 查看源码和 lastError，定位根因并用 install_h84_app 热修安装。`
         openSidecarWithPrompt(prompt)
       },
+      onFileDialog: openFileDialog,
       notify,
       fetchImpl,
     })
@@ -1839,6 +2005,10 @@ export function mountHello84(win, bridge, cssText, options = {}) {
       }
       if (!alertEl.hidden) {
         alertEl.hidden = true
+        return
+      }
+      if (fileModalEl && !fileModalEl.hidden) {
+        closeFileDialog(null)
         return
       }
       const focusedWin = windowsLayerEl.querySelector('.h84-win.is-focused')
