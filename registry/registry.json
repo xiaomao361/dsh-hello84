@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-21T02:30:22.186Z",
+  "updatedAt": "2026-12-21T02:39:26.291Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -266,6 +266,27 @@
       "sha256": "fe0504401a89a9b4ea03f37da98ea3e415892d0fcabb9397bb4a648499607e59",
       "source": "drop",
       "url": "./apps/doom-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "hypercard-84",
+      "name": "HyperCard '84",
+      "version": "1.0.0",
+      "description": "经典 1987 超卡片堆栈工坊：浏览/编辑双模式、分支跳转按钮、卡片大纲、4 套 1-bit 纸面风格、.hc84 文件关联读写，并支持调用 H84.ai 一句话生成整套互动卡片或文字冒险。",
+      "width": 480,
+      "height": 360,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"7\" y=\"4\" width=\"21\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"4\" y=\"8\" width=\"21\" height=\"17\" fill=\"var(--h84-surface, #fff)\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"4\" y=\"8\" width=\"21\" height=\"5\" fill=\"currentColor\"/><path fill=\"currentColor\" d=\"M8 16h13v2H8zM8 20h9v2H8z\"/><rect x=\"7\" y=\"25\" width=\"18\" height=\"2\" fill=\"currentColor\"/><rect x=\"25\" y=\"11\" width=\"2\" height=\"16\" fill=\"currentColor\"/></svg>",
+      "permissions": [
+        "fs:home",
+        "ai",
+        "ui"
+      ],
+      "fileTypes": [
+        ".hc84"
+      ],
+      "sha256": "ab90a9f9cacc29bb7304adfcdae7221cb6cd1748d583c8e26022b5e52286ac49",
+      "source": "drop",
+      "url": "./apps/hypercard-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
