@@ -50,10 +50,11 @@ echo "Hello '84" > /home/Desktop/hello.txt
 
 打开桌面的 **SoftDisk → 官方软盘**，支持搜索与分类筛选，选择应用并点击 **安装**，桌面就会出现应用图标。点击 **检查官方源更新** 可从官方软件源（`https://h84.zhou-wei.com/registry.json`）按版本合并同步最新软盘，不会覆盖本地内置的新应用。
 
-当前官方源提供 **16 款**免构建 `.h84` 软盘：
-- **网络与阅读**：**MacWeb '84**（无状态 1-bit 复古浏览器，支持站内搜索表单、RSS/Atom、JSON、本地 OPFS、一键存 `.md` 与 AI 摘要）、**1-bit Reader**（`.md`/`.txt` 阅读器）。
-- **复古经典与开发**：**DOOM '84**（经典 3D FPS 软盘）、**Colossal Cave**（1977 350 分英文原版《巨洞冒险》）、**巨洞冒险 '77**（完整离线汉化版，支持中英双语指令与 OPFS 存档）、**App Studio '84**（1-bit `.h84` 可视化开发工坊）、**WASM Lab**、**DevKit**。
-- **创作、效率与怀旧**：**MacDither '84**（1-bit 复古暗房与像素抖动冲印机，支持 Bill Atkinson / Floyd-Steinberg / Bayer / Stucki / 盲文点阵、OPFS 存图与 PNG/SVG 导出）、**MacTracker '84**（复古 4 轨像素音序器/芯片音乐工作站）、**Pomodoro**、**Chat Distiller**、**Calc**、**MacPaint**、**Mines**、**Floppy**（脱敏导出 `/home/chat-export.md`）。
+当前官方源提供 **22 款**免构建 `.h84` 软盘：
+- **网络与阅读**：**MacWeb '84**（无状态 1-bit 复古浏览器，支持站内搜索表单、RSS/Atom、JSON、本地 OPFS、一键存 `.md` 与 AI 摘要）、**NewsWire '84**（零后台轮询 1-bit RSS/Atom/JSON Feed 电报阅读器，支持 OPML 导入、AI 三条摘要与发给主 DSH）、**1-bit Reader**（`.md`/`.txt` 阅读器）。
+- **复古经典与游戏**：**DOOM '84**（经典 3D FPS 软盘）、**Klondike '84**（1-bit 经典纸牌接龙）、**Rogue '84**（5 层随机房间 + 迷雾视野 1-bit 地牢）、**Colossal Cave**（1977 350 分英文原版《巨洞冒险》）、**巨洞冒险 '77**（完整离线汉化版，支持中英双语指令与 OPFS 存档）、**Mines**。
+- **创作与开发**：**IconEdit '84**（32×32/16×16 像素图标工坊，支持 `.ico84`、压缩 1-bit SVG 与 PNG 导出）、**HyperCard '84**（经典超卡片堆栈，支持 `.hc84` 与 `H84.ai` 一句话生成卡组）、**MacDither '84**（1-bit 复古暗房与像素抖动冲印机）、**MacTracker '84**（复古 4 轨芯片音乐工作站）、**DrumBox '84**（16 步复古鼓机 + 8-bit 音效捏脸器，支持 `.db84` 与离线导出 WAV）、**App Studio '84**（1-bit `.h84` 可视化开发工坊）、**MacPaint**、**WASM Lab**、**DevKit**。
+- **效率与工具**：**Pomodoro**、**Chat Distiller**、**Calc**、**Floppy**（脱敏导出 `/home/chat-export.md`）。
 
 也可以把任意 `.h84.json` 软盘拖入桌面，或双击桌面/Finder 里的 `.h84.json` 直接安装并启动。
 

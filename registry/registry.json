@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-21T02:55:31.731Z",
+  "updatedAt": "2026-12-21T02:57:49.440Z",
   "apps": [
     {
       "schema": "h84/v1",
