@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-21T02:39:26.291Z",
+  "updatedAt": "2026-12-21T02:48:41.950Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -348,6 +348,29 @@
       "sha256": "15732d15d3695a626462e3e151e53e53e009786f98a3fbae30170bc114b05f66",
       "source": "drop",
       "url": "./apps/mactracker-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "newswire-84",
+      "name": "NewsWire '84",
+      "version": "1.0.0",
+      "description": "1-bit 复古 RSS/Atom/JSON Feed 电报阅读器：按需手动拉取（零后台轮询）、自定义源与 OPML 导入、离线缓存与未读过滤、一键 AI 提炼三条要点、存 .md 或直接发给主 DSH 讨论。",
+      "width": 500,
+      "height": 370,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"3\" y=\"4\" width=\"22\" height=\"24\" fill=\"var(--h84-surface, #fff)\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"25\" y=\"8\" width=\"4\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"6\" y=\"7\" width=\"16\" height=\"4\" fill=\"currentColor\"/><rect x=\"6\" y=\"13\" width=\"7\" height=\"7\" fill=\"currentColor\"/><path fill=\"currentColor\" d=\"M15 13h7v2h-7zM15 16h7v2h-7zM15 19h5v2h-5zM6 22h16v2H6z\"/></svg>",
+      "permissions": [
+        "fs:home",
+        "net",
+        "ai",
+        "host:write",
+        "ui"
+      ],
+      "fileTypes": [
+        ".opml"
+      ],
+      "sha256": "2e189a178b6da003f5c9907b2eb8f86fded452f8d9486a586f91165181b58c5a",
+      "source": "drop",
+      "url": "./apps/newswire-84.h84.json?v=1.0.0"
     }
   ]
 }
