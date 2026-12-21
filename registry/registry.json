@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-21T02:48:41.950Z",
+  "updatedAt": "2026-12-21T02:53:05.035Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -266,6 +266,26 @@
       "sha256": "fe0504401a89a9b4ea03f37da98ea3e415892d0fcabb9397bb4a648499607e59",
       "source": "drop",
       "url": "./apps/doom-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "drumbox-84",
+      "name": "DrumBox '84",
+      "version": "1.0.0",
+      "description": "1-bit 16 步复古鼓机与 8-bit 音效捏脸器：6 轨纯 Web Audio 合成、4 套经典节拍预设、8-bit 提示音工作坊（金币/跳跃/激光/报错/升级），支持 .db84 存盘与离线渲染导出 16-bit WAV。",
+      "width": 490,
+      "height": 360,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"2\" y=\"5\" width=\"28\" height=\"22\" fill=\"var(--h84-surface, #fff)\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"5\" y=\"8\" width=\"12\" height=\"5\" fill=\"currentColor\"/><circle cx=\"21\" cy=\"10.5\" r=\"2\" fill=\"currentColor\"/><circle cx=\"26\" cy=\"10.5\" r=\"2\" fill=\"currentColor\"/><path fill=\"currentColor\" d=\"M5 16h4v4H5zM11 16h4v4h-4zM17 16h4v4h-4zM23 16h4v4h-4zM5 22h4v2H5zM11 22h4v2h-4zM17 22h4v2h-4zM23 22h4v2h-4z\"/></svg>",
+      "permissions": [
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [
+        ".db84"
+      ],
+      "sha256": "8d03517e67ff248827207e9b7a77cfda9c4e7fc4edfc300aed40609dfafb0370",
+      "source": "drop",
+      "url": "./apps/drumbox-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
