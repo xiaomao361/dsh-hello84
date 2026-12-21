@@ -52,7 +52,9 @@
     "registry:deploy": "node scripts/deploy-registry.mjs",
     "test": "npm run build && node --test",
     "prepare": "npm run build",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "site:build": "node scripts/build-site.mjs",
+    "site:deploy": "node scripts/deploy-site.mjs"
   },
   "devDependencies": {
     "esbuild": "0.27.3",

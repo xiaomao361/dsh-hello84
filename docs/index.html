@@ -217,7 +217,8 @@
             <button class="btn primary" id="copy-cmd">复制</button>
           </div>
           <div class="actions">
-            <a class="btn primary" href="https://github.com/xiaomao361/dsh-hello84" target="_blank" rel="noreferrer">GitHub 仓库</a>
+            <button type="button" class="btn primary" id="launch-mac-btn">▶ 3 秒在线试玩小 Mac</button>
+            <a class="btn" href="https://github.com/xiaomao361/dsh-hello84" target="_blank" rel="noreferrer">GitHub 仓库</a>
             <a class="btn" href="https://www.npmjs.com/package/dsh-hello84" target="_blank" rel="noreferrer">npm 包</a>
             <a class="btn" href="https://h84.zhou-wei.com/registry.json" target="_blank" rel="noreferrer">官方软件源 JSON</a>
           </div>
@@ -300,10 +301,18 @@ const out   = await H84.proc.exec('upper', [], { stdin: 'hello wasi' })</code>
   </footer>
 
   <script>
-    for (const b of document.querySelectorAll('[data-set-mode]')) {
+      for (const b of document.querySelectorAll('[data-set-mode]')) {
       b.onclick = () => {
         document.documentElement.dataset.mode = b.dataset.setMode
         for (const x of document.querySelectorAll('[data-set-mode]')) x.classList.toggle('active', x === b)
+        window.__hello84Site?.setScreenMode?.(b.dataset.setMode)
+      }
+    }
+    document.getElementById('launch-mac-btn').onclick = () => {
+      if (window.__hello84Site?.toggle) {
+        window.__hello84Site.toggle()
+      } else {
+        document.getElementById('store')?.scrollIntoView({ behavior: 'smooth' })
       }
     }
     document.getElementById('copy-cmd').onclick = async () => {
@@ -339,8 +348,24 @@ const out   = await H84.proc.exec('upper', [], { stdin: 'hello wasi' })</code>
               <div class="disk-top"><strong>${app.name}</strong><span class="muted">v${app.version || '1.0.0'}</span></div>
               <div class="muted" style="font-size:11px;flex:1;">${app.description || ''}</div>
               <div class="disk-perms">perms: ${(app.permissions || ['ui']).join(', ')}</div>
-              <div><a class="btn" style="font-size:11px;padding:2px 8px;" href="${dlUrl}" download="${app.id}.h84.json">下载 .h84.json</a></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn primary" data-try-app style="font-size:11px;padding:2px 8px;">▶ 在线试玩</button>
+                <a class="btn" style="font-size:11px;padding:2px 8px;" href="${dlUrl}" download="${app.id}.h84.json">下载软盘</a>
+              </div>
             `
+            const tryBtn = card.querySelector('[data-try-app]')
+            tryBtn.onclick = async () => {
+              if (!window.__hello84Site?.tryFloppy) return
+              const orig = tryBtn.textContent
+              tryBtn.disabled = true
+              tryBtn.textContent = '装盘中...'
+              try {
+                await window.__hello84Site.tryFloppy(app.id, dlUrl)
+              } finally {
+                tryBtn.disabled = false
+                tryBtn.textContent = orig
+              }
+            }
             grid.append(card)
           }
           return
@@ -350,5 +375,6 @@ const out   = await H84.proc.exec('upper', [], { stdin: 'hello wasi' })</code>
     }
     loadCatalog()
   </script>
+  <!-- hello84-live-script -->
 </body>
 </html>
