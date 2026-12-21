@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-21T02:53:05.035Z",
+  "updatedAt": "2026-12-21T02:55:31.731Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -330,6 +330,23 @@
     },
     {
       "schema": "h84/v1",
+      "id": "klondike-84",
+      "name": "Klondike '84",
+      "version": "1.0.0",
+      "description": "经典 1-bit 纸牌接龙：翻 1/3 张模式、空心/实心花色清晰区分红黑、双击/右键自动归位、无限撤销、智能提示、一键自动收牌与 OPFS 战绩记录。",
+      "width": 490,
+      "height": 370,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"5\" y=\"3\" width=\"22\" height=\"26\" fill=\"var(--h84-surface, #fff)\" stroke=\"currentColor\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M8 6h2v4H8zM22 22h2v4h-2zM15 9h2v2h-2zM13 11h6v2h-6zM11 13h10v4H11zM13 17h6v2h-6zM15 19h2v3h-2zM13 22h6v2h-6z\"/></svg>",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "c67e00f97fc0bb8ad53845ed5d55f9549f7f39794a75777c5543a723d880e46a",
+      "source": "drop",
+      "url": "./apps/klondike-84.h84.json?v=1.0.0"
+    },
+    {
+      "schema": "h84/v1",
       "id": "macdither-84",
       "name": "MacDither '84",
       "version": "1.0.0",
@@ -391,6 +408,23 @@
       "sha256": "2e189a178b6da003f5c9907b2eb8f86fded452f8d9486a586f91165181b58c5a",
       "source": "drop",
       "url": "./apps/newswire-84.h84.json?v=1.0.0"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "rogue-84",
+      "name": "Rogue '84",
+      "version": "1.0.0",
+      "description": "经典 1-bit 随机地牢探险（Roguelike）：5 层随机房间与迷雾视野、6 种怪物、药水/武器/护甲/升级系统，WASD/方向键/鼠键双操，OPFS 战绩名人堂，直闯 B5 夺取炎多护符。",
+      "width": 480,
+      "height": 360,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"3\" y=\"3\" width=\"26\" height=\"26\" fill=\"var(--h84-surface, #fff)\" stroke=\"currentColor\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M22 6h4v4h-2v2h-2v2h-2v2h-2v2h-2v2h-2v2h-2v2h-2v2H6v-4h2v-2h2v-2h2v-2h2v-2h2v-2h2v-2h2V8h2zM8 16h4v2H8zM14 20h2v4h-2zM7 7h3v3H7z\"/></svg>",
+      "permissions": [
+        "ui"
+      ],
+      "fileTypes": [],
+      "sha256": "11fd403a4b128bdce93cb98b7ea9041de2e59bea73236f6c6039f1abe9a8989f",
+      "source": "drop",
+      "url": "./apps/rogue-84.h84.json?v=1.0.0"
     }
   ]
 }
