@@ -1,7 +1,7 @@
 {
   "schema": "h84-registry/v1",
   "name": "Hello '84 Official SoftDisk Registry",
-  "updatedAt": "2026-12-15T02:28:36.543Z",
+  "updatedAt": "2026-12-21T02:30:22.186Z",
   "apps": [
     {
       "schema": "h84/v1",
@@ -266,6 +266,26 @@
       "sha256": "fe0504401a89a9b4ea03f37da98ea3e415892d0fcabb9397bb4a648499607e59",
       "source": "drop",
       "url": "./apps/doom-84.h84.json?v=1.0.1"
+    },
+    {
+      "schema": "h84/v1",
+      "id": "iconedit-84",
+      "name": "IconEdit '84",
+      "version": "1.0.0",
+      "description": "32×32 1-bit 像素图标工坊（ResEdit 风格）：铅笔/橡皮/直线/矩形/填充/对称镜像/平移/旋转/撤销与实时 1× 预览，支持 .ico84 存盘、透明底 PNG 导出及压缩 1-bit SVG 代码一键复制。",
+      "width": 460,
+      "height": 360,
+      "icon": "<svg viewBox=\"0 0 32 32\" shape-rendering=\"crispEdges\"><rect x=\"3\" y=\"3\" width=\"20\" height=\"26\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M7 7h2v2H7zM11 7h2v2h-2zM15 7h2v2h-2zM7 11h2v2H7zM11 11h6v2h-6zM7 15h6v2H7zM7 19h2v2H7zM11 19h2v2h-2zM7 23h6v2H7z\"/><path fill=\"currentColor\" d=\"M25 7h2v2h-2zM23 9h2v2h-2zM21 11h2v2h-2zM19 13h2v2h-2zM17 15h2v2h-2zM15 17h2v2h-2zM15 19h4v2h-4zM27 9h2v2h-2zM25 11h2v2h-2zM23 13h2v2h-2zM21 15h2v2h-2zM19 17h2v2h-2z\"/></svg>",
+      "permissions": [
+        "fs:home",
+        "ui"
+      ],
+      "fileTypes": [
+        ".ico84"
+      ],
+      "sha256": "99b69ad4b979e9597e14372d3421da36a924cddca49c339695ff3e1b9be7e555",
+      "source": "drop",
+      "url": "./apps/iconedit-84.h84.json?v=1.0.0"
     },
     {
       "schema": "h84/v1",
