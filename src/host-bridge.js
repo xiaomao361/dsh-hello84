@@ -12,9 +12,16 @@ export function sanitizePaths(text) {
     .replace(/\b(AIza)[0-9A-Za-z_\-]{20,}/g, '$1<redacted>')
 }
 
-export function extractDomMessages(doc) {
+function sessionDom(doc, sessionId) {
+  if (!sessionId) return doc
+  const panes = doc.querySelectorAll('[data-conversation-session]')
+  return panes.length ? [...panes].find(el => el.dataset.conversationSession === sessionId) : doc
+}
+
+export function extractDomMessages(doc, sessionId) {
   if (!doc) return []
-  const content = doc.querySelector('[data-conversation-content]') || doc.querySelector('#thread')
+  const scope = sessionDom(doc, sessionId)
+  const content = scope === doc ? doc.querySelector('[data-conversation-content]') || doc.querySelector('#thread') : scope
   if (!content) return []
   const rows = []
   const flowNodes = content.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], [data-chat-flow-kind="assistant"]')
@@ -46,8 +53,9 @@ export function extractDomMessages(doc) {
   return rows
 }
 
-function legacyMessageText(blocks) {
-  return (blocks || []).map(block => {
+function messageText(blocks) {
+  if (!Array.isArray(blocks)) return ''
+  return blocks.map(block => {
     const type = block.kind || block.type
     if (type === 'text' && typeof block.text === 'string') return block.text
     if (type === 'image') return '[图片]'
@@ -61,19 +69,67 @@ export function extractLegacyMessages(legacy) {
   const rows = []
   for (const node of legacy.nodes) {
     if (node.kind === 'user' || node.kind === 'steering') {
-      const text = legacyMessageText(node.content)
+      const text = messageText(node.content)
       if (text.trim()) rows.push({ role: 'user', text })
     } else if (node.kind === 'assistant') {
-      const text = legacyMessageText(node.blocks)
+      const text = messageText(node.blocks)
       if (text.trim()) rows.push({ role: 'assistant', text })
     }
   }
   if (legacy.partial) {
     const exists = legacy.nodes.some(n => n.kind === 'assistant' && n.turn === legacy.partial.turn && n.step === legacy.partial.step)
     if (!exists) {
-      const text = legacyMessageText(legacy.partial.blocks)
+      const text = messageText(legacy.partial.blocks)
       if (text.trim()) rows.push({ role: 'assistant', text })
     }
+  }
+  return rows
+}
+
+function blockActivity(block) {
+  if (block?.kind === 'reasoning') return 'thinking'
+  if (block?.kind === 'tool-call') return 'tool'
+  if (block?.kind === 'text' || block?.kind === 'image') return 'working'
+  return 'busy'
+}
+
+export function selectActivity(chat) {
+  if (chat?.legacy) {
+    if (chat.legacy.runningCalls?.length) return 'tool'
+    return blockActivity(chat.legacy.partial?.blocks?.at(-1))
+  }
+  if (!chat?.nodes?.get) return 'busy'
+  const turn = chat.timeline?.turnOrder?.at(-1)
+  if (chat.timeline?.turns?.get(turn)?.status === 'closed') return 'busy'
+  const keys = chat.locations?.getTurn?.(turn) ?? chat.order ?? []
+  let activity = 'busy'
+  for (const key of keys) {
+    const node = chat.nodes.get(key)
+    if (!node || node.visibility === 'hidden') continue
+    if (node.kind === 'tool-call') {
+      const root = node.data.root
+      if (root?.phase === 'preparing' || root?.phase === 'start') return 'tool'
+    } else if (node.kind === 'assistant-step' && node.data.status === 'running') {
+      activity = blockActivity(node.data.blocks.at(-1))
+    }
+  }
+  return activity
+}
+
+// order spans the loaded Chat window, including offscreen rows. The live store
+// also holds hidden nodes. Only the step itself owns assistant text, never its
+// finalNode, the turn tail's closing copy, or the navigation preview.
+export function extractChatMessages(chat) {
+  if (chat?.legacy) return extractLegacyMessages(chat.legacy) ?? []
+  if (!Array.isArray(chat?.order) || !chat.nodes?.get) return []
+  const rows = []
+  for (const key of chat.order) {
+    const node = chat.nodes.get(key)
+    if (!node || node.visibility === 'hidden') continue
+    const user = node.kind === 'user' || node.kind === 'steering'
+    if (!user && node.kind !== 'assistant-step') continue
+    const text = messageText(user ? node.data.content : node.data.blocks)
+    if (text.trim()) rows.push({ role: user ? 'user' : 'assistant', text })
   }
   return rows
 }
@@ -92,8 +148,10 @@ export function createHostBridge(win, options = {}) {
     ...(options.initialState || {}),
   }
 
-  let latestLegacy = null
-  let inputController = null
+  // undefined permits DOM-only hosts. A missing or empty bound snapshot must
+  // never fall through to a different session's rendered transcript.
+  let latestChat = options.chat
+  let inputController
   let openSessionHandler = options.openSession || null
   let sendMessageHandler = options.sendMessage || null
 
@@ -104,17 +162,21 @@ export function createHostBridge(win, options = {}) {
     }
   }
 
-  function update(patch) {
+  function update(next) {
+    const { chat, ...patch } = next
     const prevStatus = state.status
     const prevSession = state.sessionId
     state = { ...state, ...patch }
-    if (patch.status && patch.status !== prevStatus) {
+    const sameSession = prevSession === state.sessionId
+    if ('chat' in next) latestChat = chat
+    else if (!sameSession && latestChat !== undefined) latestChat = null
+    if (sameSession && patch.status && patch.status !== prevStatus) {
       for (const fn of transitionListeners) {
         try {
           fn(prevStatus, patch.status, {
             sessionId: state.sessionId,
             sessionTitle: state.sessionTitle,
-            sameSession: prevSession === state.sessionId,
+            sameSession,
           })
         } catch {}
       }
@@ -130,11 +192,17 @@ export function createHostBridge(win, options = {}) {
   }
 
   function findComposerInput() {
-    if (!doc) return null
-    return doc.querySelector('[data-composer-input]') || doc.querySelector('textarea#draft') || doc.querySelector('textarea')
+    if (!doc || inputController === null || latestChat === null || latestChat?.nodes?.get) return null
+    const scope = sessionDom(doc, state.sessionId)
+    return scope?.querySelector('[data-composer-input]') || scope?.querySelector('textarea#draft') || scope?.querySelector('textarea')
+  }
+
+  function inputMismatch() {
+    return inputController?.sessionId && state.sessionId && inputController.sessionId !== state.sessionId
   }
 
   function getHostDraft() {
+    if (inputMismatch()) return ''
     if (inputController?.getDraft) {
       const val = inputController.getDraft()
       if (typeof val === 'string') return val
@@ -146,15 +214,20 @@ export function createHostBridge(win, options = {}) {
 
   function fillHostDraft(text, { replace = false } = {}) {
     const value = String(text ?? '')
-    if (!value) return false
+    if (!value || inputMismatch()) return false
     if (inputController?.insertText && inputController?.captureInsertion) {
       try {
         const span = inputController.captureInsertion()
-        if (span && inputController.insertText(value, replace ? { ...span, start: 0, end: getHostDraft().length } : span)) {
-          return true
-        }
+        if (!span) return false
+        // Replacement uses the rendered draft length. Never combine it with
+        // a newer editor revision if React has not committed the edit yet.
+        const rev = inputController.getDraftRev?.()
+        if (replace && rev != null && span.draftRev != null && rev !== span.draftRev) return false
+        const range = replace ? { ...span, start: 0, end: getHostDraft().length } : span
+        return inputController.insertText(value, range) === true
       } catch {
-        // fall through to DOM input
+        // Respect the host's revision/lock checks even on a rejected edit.
+        return false
       }
     }
     const el = findComposerInput()
@@ -186,7 +259,12 @@ export function createHostBridge(win, options = {}) {
       return sendMessageHandler(content) !== false
     }
     const filled = fillHostDraft(content, { replace: true })
-    if (!filled || !doc) return false
+    if (!filled) return false
+    if (inputController?.submit) {
+      inputController.submit()
+      return true
+    }
+    if (!doc) return false
     const form = findComposerInput()?.closest('form')
     if (form) {
       const submitBtn = form.querySelector('button[type="submit"], button#send, button[aria-label*="发"]')
@@ -219,9 +297,7 @@ export function createHostBridge(win, options = {}) {
   }
 
   function getConversationMessages() {
-    const fromLegacy = extractLegacyMessages(latestLegacy)
-    if (fromLegacy && fromLegacy.length) return fromLegacy
-    return extractDomMessages(doc)
+    return latestChat === undefined ? extractDomMessages(doc, state.sessionId) : extractChatMessages(latestChat)
   }
 
   function getLatestAssistantMessage() {
@@ -235,8 +311,13 @@ export function createHostBridge(win, options = {}) {
   return {
     getSnapshot,
     update,
-    setLegacy(legacy) { latestLegacy = legacy },
-    setInputController(ctrl) { inputController = ctrl },
+    setLegacy(legacy) { latestChat = { legacy } },
+    setInputController(ctrl) {
+      inputController = ctrl
+      return () => {
+        if (inputController === ctrl) inputController = null
+      }
+    },
     setOpenSessionHandler(fn) { openSessionHandler = fn },
     setSendMessageHandler(fn) { sendMessageHandler = fn },
     subscribe(fn) {

@@ -1,18 +1,12 @@
-import { createHostBridge, normalizeSessions } from './host-bridge.js'
+import { createHostBridge, normalizeSessions, selectActivity } from './host-bridge.js'
 import { mountHello84 } from './desktop.js'
 
 const FRAME = 'conversation.hero.frame'
 const UTILITIES = 'conversation.session.header.utilities'
 const INPUT_LEFT = 'conversation.input.left'
 
-function selectActivity(chat) {
-  const live = chat?.legacy
-  if (live?.runningCalls?.length) return 'tool'
-  const kind = live?.partial?.blocks?.at(-1)?.kind
-  if (kind === 'reasoning') return 'thinking'
-  if (kind === 'tool-call') return 'tool'
-  if (kind === 'text' || kind === 'image') return 'working'
-  return 'busy'
+function isMainSession(info) {
+  return (info?.retainedBy?.mainView ?? 0) > 0
 }
 
 function selectFailedEnding(chat) {
@@ -39,6 +33,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const navigation = ctx.get?.('uiWorkspace')
         const bridge = createHostBridge(window, {
+          chat: null,
           openSession: id => navigation?.openSession?.(id),
         })
         const widget = mountHello84(window, bridge, __HELLO84_CSS__)
@@ -52,7 +47,7 @@ window.__ModuleLoader__.load({
           scope.effect(() => {
             const sessionsStore = scope.get('sessions')?.list
             const workspacesStore = scope.get('workspaces')?.list
-            const statusesStore = scope.get('uiSession')?.sessionStatus
+            const statusesStore = scope.get('uiSession:sessionStatus') ?? scope.get('uiSession')?.sessionStatus
             if (!sessionsStore || !workspacesStore || !statusesStore) return
             function syncCatalog() {
               const list = sessionsStore.getSnapshot()
@@ -72,9 +67,11 @@ window.__ModuleLoader__.load({
           const catalog = useSessions(snapshot)
           const workspaces = useWorkspaces(snapshot)
           const statuses = useSessionStatus(snapshot)
-          const legacy = useChat(c => c?.legacy)
-          const activity = useChat(selectActivity) ?? 'busy'
-          const endedInError = useChat(selectFailedEnding)
+          // DSH 0.4 replaces the top-level snapshot on each publication, even
+          // when a text delta preserves order, nodes, timeline and activity.
+          const chat = useChat(snapshot) ?? (useChat === noChat ? undefined : null)
+          const activity = state === 'busy' ? selectActivity(chat) : null
+          const endedInError = selectFailedEnding(chat)
           const canRetry = useProjection?.('conversationContinuation', v => v != null) ?? false
 
           const waiting = Boolean(statuses?.get?.(sessionId)?.pendingInteraction)
@@ -83,15 +80,21 @@ window.__ModuleLoader__.load({
           const title = row?.title || row?.displayTitle || ''
           const sessions = React.useMemo(() => normalizeSessions(catalog, workspaces, statuses), [catalog, workspaces, statuses])
 
+          React.useLayoutEffect(() => () => {
+            if (bridge.getSnapshot().sessionId === sessionId) {
+              bridge.update({ sessionId: null, status: 'idle', sessionTitle: '', chat: null })
+            }
+          }, [sessionId])
+
           React.useLayoutEffect(() => {
-            bridge.setLegacy(legacy)
             bridge.update({
+              chat,
               status,
               sessionId,
               sessionTitle: title,
-              ...(sessions.length ? { sessions } : {}),
+              ...(catalog ? { sessions } : {}),
             })
-          }, [status, sessionId, title, legacy, sessions])
+          }, [status, sessionId, title, chat, sessions, catalog])
 
           return null
         }
@@ -99,7 +102,8 @@ window.__ModuleLoader__.load({
         function UtilitySlot(props) {
           const hasChat = typeof props.useChat === 'function'
           const hasCatalog = Boolean(props.useSessions && props.useWorkspaces)
-          if (!props.sessionId) return null
+          const main = props.useSessionRetainInfo?.(isMainSession) ?? true
+          if (!props.sessionId || !main) return null
           return React.createElement(HeaderObserver, {
             ...props,
             key: `${hasChat}:${hasCatalog}:${props.sessionId}`,
@@ -109,25 +113,28 @@ window.__ModuleLoader__.load({
           })
         }
 
-        function InputObserver({ useInput, inputActions }) {
-          const draft = useInput?.(s => s?.draft) ?? ''
-          const latestDraft = React.useRef(draft)
-          latestDraft.current = draft
+        function InputObserver({ sessionId, useSessionRetainInfo, useInput, inputActions }) {
+          const main = useSessionRetainInfo?.(isMainSession) ?? true
+          const input = useInput?.(snapshot)
+          const latestInput = React.useRef(input)
+          React.useLayoutEffect(() => { latestInput.current = input }, [input])
           React.useLayoutEffect(() => {
-            if (!inputActions) return
-            bridge.setInputController({
-              getDraft: () => latestDraft.current,
+            if (!inputActions || !main) return
+            return bridge.setInputController({
+              sessionId,
+              getDraft: () => latestInput.current?.draft ?? '',
+              getDraftRev: () => latestInput.current?.draftRev,
               captureInsertion: inputActions.captureInsertion,
               insertText: inputActions.insertText,
+              submit: inputActions.submit,
             })
-            return () => bridge.setInputController(null)
-          }, [inputActions])
+          }, [main, sessionId, inputActions])
           return null
         }
 
         function HeroObserver({ hero, children }) {
           React.useLayoutEffect(() => {
-            if (hero) bridge.update({ status: 'idle', sessionId: null, sessionTitle: '主界面' })
+            if (hero) bridge.update({ status: 'idle', sessionId: null, sessionTitle: '主界面', chat: null })
           }, [hero])
           return children ?? null
         }

@@ -551,7 +551,7 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
         pushInbox('afterthought', tail, info.sessionTitle)
         win.clearTimeout(afterthoughtTimer)
         afterthoughtTimer = win.setTimeout(() => {
-          if (state.enabled) tick({ manual: false, reason: 'afterthought' })
+          if (state.enabled && bridge.getSnapshot().sessionId === info.sessionId) tick({ manual: false, reason: 'afterthought' })
         }, 4500)
       }
     } else if (next === 'error') {
@@ -560,11 +560,12 @@ export function createInnerLifeEngine(win, bridge, { noteStore, onProactiveShare
       pushInbox('error', `${lang === 'en' ? 'Error: ' : '会话报错：'}${last.slice(0, 320)}`, info.sessionTitle)
       win.clearTimeout(afterthoughtTimer)
       afterthoughtTimer = win.setTimeout(() => {
-        if (state.enabled) tick({ manual: false, reason: 'error' })
+        if (state.enabled && bridge.getSnapshot().sessionId === info.sessionId) tick({ manual: false, reason: 'error' })
       }, 3000)
     } else if (next === 'waiting') {
       waitingTimer = win.setTimeout(() => {
-        if (bridge.getSnapshot().status === 'waiting' && state.enabled) {
+        const current = bridge.getSnapshot()
+        if (current.sessionId === info.sessionId && current.status === 'waiting' && state.enabled) {
           const msg = lang === 'en'
             ? `"${info.sessionTitle || 'Current session'}" has waited for approval over 45s.`
             : `会话「${info.sessionTitle || '当前会话'}」已等待审批超过 45 秒。`
